@@ -89,8 +89,8 @@ NOAA_WKSST_URL = "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for"
 NOAA_SSTOI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices"
 NOAA_ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 
-HTTP_TIMEOUT = 20
-GOB_TIMEOUT = (6, 12)
+HTTP_TIMEOUT = 15
+GOB_TIMEOUT = (4, 8)
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -193,11 +193,9 @@ def crear_sesion_http() -> requests.Session:
     """Crea una sesión HTTP con reintentos automáticos ante fallos temporales."""
     sesion = requests.Session()
     reintentos = Retry(
-        total=1,
-        read=1,
-        connect=1,
-        backoff_factor=0.8,
-        status_forcelist=(429, 500, 502, 503, 504),
+        total=0,
+        read=0,
+        connect=0,
         allowed_methods=("GET",),
     )
     adaptador = HTTPAdapter(max_retries=reintentos)
@@ -391,8 +389,42 @@ def _extraer_variacion_fila(celdas: List[str], texto_fila: str) -> Optional[floa
     return None
 
 
+def _mapear_columnas_pna(tabla: Any) -> Dict[str, int]:
+    """Detecta índices de columnas por encabezado cuando Prefectura usa <th>/título."""
+    mapa: Dict[str, int] = {}
+    for tr in tabla.find_all("tr")[:3]:
+        celdas = [normalizar_texto(c.get_text(" ", strip=True)) for c in tr.find_all(["th", "td"])]
+        if len(celdas) < 3:
+            continue
+        if not any(k in " ".join(celdas) for k in ("PUERTO", "LOCALIDAD", "ESTACION")):
+            continue
+        for idx, txt in enumerate(celdas):
+            if "PUERTO" in txt or "LOCALIDAD" in txt or "ESTACION" in txt:
+                mapa.setdefault("puerto", idx)
+            elif "RIO" in txt:
+                mapa.setdefault("rio", idx)
+            elif "VARIAC" in txt or "DIF" in txt:
+                mapa.setdefault("variacion", idx)
+            elif "ANTERIOR" in txt or "ANT." in txt or "REG. ANT" in txt:
+                mapa.setdefault("anterior", idx)
+            elif "ESTADO" in txt or "TENDENCIA" in txt:
+                mapa.setdefault("estado", idx)
+            elif "ALERTA" in txt or "EVAC" in txt or "FECHA" in txt or "HORA" in txt:
+                continue
+            elif "ALTURA" in txt or "ULTIMO" in txt or "REGISTRO" in txt or "ACTUAL" in txt:
+                mapa.setdefault("altura", idx)
+        if mapa:
+            break
+    return mapa
+
+
 def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
-    """Extrae Formosa, Pilcomayo y Bermejo desde las tablas HTML de Prefectura."""
+    """
+    Extrae Formosa, Pilcomayo y Bermejo desde las tablas HTML de
+    https://contenidosweb.prefecturanaval.gob.ar/alturas/.
+    Primero intenta mapear columnas por encabezado; si no hay encabezados claros,
+    aplica detección flexible fila por fila.
+    """
     soup = BeautifulSoup(html, "html.parser")
     puertos_encontrados: Dict[str, Dict[str, Any]] = {}
 
@@ -402,74 +434,118 @@ def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
         "bermejo": {"patron": r"\bBERMEJO\b", "rio": "PARAGUAY"},
     }
 
-    for tr in soup.find_all("tr"):
-        celdas = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
-        if len(celdas) < 3:
-            continue
+    tablas = soup.find_all("table")
+    logger.info("Prefectura HTML: %d tabla(s) encontrada(s).", len(tablas))
+    if not tablas:
+        titulo = soup.title.get_text(" ", strip=True) if soup.title else "sin título"
+        muestra = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))[:180]
+        logger.warning(
+            "Prefectura HTML sin tablas (título: %s | muestra: %s)",
+            titulo,
+            muestra,
+        )
 
-        celdas_norm = [normalizar_texto(c) for c in celdas]
-        texto_cabecera = " | ".join(celdas_norm[:2])
-        texto_fila_norm = " | ".join(celdas_norm)
-
-        for clave, regla in objetivos.items():
-            if clave in puertos_encontrados:
+    for tabla in tablas:
+        cols = _mapear_columnas_pna(tabla)
+        for tr in tabla.find_all("tr"):
+            celdas = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
+            if len(celdas) < 3:
                 continue
 
-            if not re.search(regla["patron"], texto_cabecera):
+            celdas_norm = [normalizar_texto(c) for c in celdas]
+            idx_puerto = cols.get("puerto", -1)
+            if 0 <= idx_puerto < len(celdas_norm):
+                texto_puerto = celdas_norm[idx_puerto]
+            else:
+                texto_puerto = " | ".join(celdas_norm[:2])
+            texto_fila_norm = " | ".join(celdas_norm)
+
+            # Ignorar fila de encabezados
+            if any(h in texto_puerto for h in ("PUERTO /", "LOCALIDAD", "ESTACION")) and "FORMOSA" not in texto_puerto:
                 continue
 
-            # Si menciona otro río distinto a Paraguay (p. ej. otro Bermejo), omitir
-            if any(
-                r in texto_fila_norm for r in ("PARANA", "URUGUAY", "PLATA", "IGUAZU")
-            ):
-                if regla["rio"] not in texto_fila_norm and clave != "formosa":
+            for clave, regla in objetivos.items():
+                if clave in puertos_encontrados:
+                    continue
+                if not re.search(regla["patron"], texto_puerto):
                     continue
 
-            # Buscar la columna de altura (descarta índices/puertos/años)
-            altura_m: Optional[float] = None
-            idx_altura = -1
-            for idx, celda in enumerate(celdas[1:], start=1):
-                c_txt = celda.strip()
-                if not c_txt:
-                    continue
-                # Omitir fechas (dd/mm o hh:mm)
-                if "/" in c_txt or ":" in c_txt or "-" in c_txt and len(c_txt) >= 8:
-                    continue
-                # Omitir estados de texto puro
-                c_norm = normalizar_texto(c_txt)
-                if c_norm in {"CRECE", "BAJA", "ESTAC", "ESTACIONADO", "PARAGUAY", "S/D"}:
-                    continue
-                val = parsear_numero(c_txt)
-                if val is not None and -2.0 <= val <= 16.0:
-                    altura_m = round(val, 2)
-                    idx_altura = idx
-                    break
+                # Verificar río si la columna existe o si menciona otro río grande
+                idx_rio = cols.get("rio", -1)
+                texto_rio = celdas_norm[idx_rio] if 0 <= idx_rio < len(celdas_norm) else texto_fila_norm
+                if any(r in texto_rio for r in ("PARANA", "URUGUAY", "PLATA", "IGUAZU")):
+                    if regla["rio"] not in texto_rio and clave != "formosa":
+                        continue
 
-            if altura_m is None:
-                continue
+                # 1) Obtener altura actual (priorizando columna mapeada por encabezado)
+                altura_m: Optional[float] = None
+                idx_altura = -1
+                if "altura" in cols and cols["altura"] < len(celdas):
+                    val = parsear_numero(celdas[cols["altura"]])
+                    if val is not None and -2.0 <= val <= 16.0:
+                        altura_m = round(val, 2)
+                        idx_altura = cols["altura"]
 
-            # Buscar variación numérica (cm) en columnas posteriores a la altura
-            variacion_cm: Optional[float] = None
-            if idx_altura + 1 < len(celdas):
-                variacion_cm = _extraer_variacion_fila(
-                    celdas[idx_altura + 1 :], " ".join(celdas[idx_altura + 1 :])
+                if altura_m is None:
+                    for idx, celda in enumerate(celdas):
+                        if idx == idx_puerto or idx == idx_rio:
+                            continue
+                        c_txt = celda.strip()
+                        if not c_txt:
+                            continue
+                        if "/" in c_txt or ":" in c_txt or (c_txt.count("-") >= 2 and len(c_txt) >= 8):
+                            continue
+                        c_norm = normalizar_texto(c_txt)
+                        if c_norm in {"CRECE", "BAJA", "ESTAC", "ESTACIONADO", "PARAGUAY", "S/D", "SD"}:
+                            continue
+                        val = parsear_numero(c_txt)
+                        if val is not None and -2.0 <= val <= 16.0:
+                            altura_m = round(val, 2)
+                            idx_altura = idx
+                            break
+
+                if altura_m is None:
+                    continue
+
+                # 2) Obtener variación diaria (cm) desde columna Variación, Anterior o texto firmado
+                variacion_cm: Optional[float] = None
+                if "variacion" in cols and cols["variacion"] < len(celdas):
+                    v_raw = parsear_numero(celdas[cols["variacion"]])
+                    if v_raw is not None and abs(v_raw) < 5.0:
+                        variacion_cm = round(v_raw * 100.0, 1)
+                if variacion_cm is None and "anterior" in cols and cols["anterior"] < len(celdas):
+                    alt_ant = parsear_numero(celdas[cols["anterior"]])
+                    if alt_ant is not None and -2.0 <= alt_ant <= 16.0:
+                        variacion_cm = round((altura_m - alt_ant) * 100.0, 1)
+                if variacion_cm is None and idx_altura + 1 < len(celdas):
+                    variacion_cm = _extraer_variacion_fila(
+                        celdas[idx_altura + 1 :], " ".join(celdas[idx_altura + 1 :])
+                    )
+
+                # 3) Detectar dirección textual (Crece / Baja / Estacionado)
+                direccion_txt = ""
+                idx_est = cols.get("estado", -1)
+                txt_est = celdas_norm[idx_est] if 0 <= idx_est < len(celdas_norm) else texto_fila_norm
+                if re.search(r"\b(CRECE|SUBE)\b", txt_est):
+                    direccion_txt = "sube"
+                elif re.search(r"\bBAJA\b", txt_est):
+                    direccion_txt = "baja"
+                elif re.search(r"\b(ESTAC|ESTACIONADO|ESTAC\.)\b", txt_est):
+                    direccion_txt = "estacionado"
+
+                puertos_encontrados[clave] = {
+                    "altura_m": altura_m,
+                    "variacion_cm": variacion_cm,
+                    "tendencia_txt": direccion_txt,
+                    "fila_cruda": " | ".join(celdas[:7]),
+                    "fuente": "Prefectura",
+                }
+                logger.info(
+                    "Prefectura OK %s: %.2f m (fila: %s)",
+                    clave,
+                    altura_m,
+                    " | ".join(celdas[:6]),
                 )
-
-            # Detectar dirección textual si Prefectura la informa
-            direccion_txt = ""
-            if re.search(r"\b(CRECE|SUBE)\b", texto_fila_norm):
-                direccion_txt = "sube"
-            elif re.search(r"\bBAJA\b", texto_fila_norm):
-                direccion_txt = "baja"
-            elif re.search(r"\b(ESTAC|ESTACIONADO)\b", texto_fila_norm):
-                direccion_txt = "estacionado"
-
-            puertos_encontrados[clave] = {
-                "altura_m": altura_m,
-                "variacion_cm": variacion_cm,
-                "tendencia_txt": direccion_txt,
-                "fila_cruda": " | ".join(celdas[:6]),
-            }
 
     return puertos_encontrados
 
@@ -597,6 +673,9 @@ def obtener_series_ina(
                 ultima_fecha,
                 len(serie),
             )
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            logger.warning("INA no responde (%s). Se omite el resto de INA para no demorar.", exc)
+            break
         except Exception as exc:
             logger.warning("No se pudo obtener %s desde INA (%s).", clave, exc)
 
@@ -691,51 +770,84 @@ def obtener_alturas_pna(
 ) -> Tuple[Dict[str, Dict[str, Any]], str, Dict[str, Dict[str, float]]]:
     """
     Obtiene las alturas oficiales combinando:
-    1) API abierta del INA (SIyAH), que replica escalas de Prefectura con historial.
-    2) Tablas HTML de Prefectura Naval Argentina (con detección flexible).
-    3) Espejo abierto JSON Riometrics (Prefectura Naval).
+    1) Scraping directo de https://contenidosweb.prefecturanaval.gob.ar/alturas/
+       (y respaldos de Prefectura Naval Argentina).
+    2) Espejo abierto JSON Riometrics (Prefectura Naval) si falta algún puerto.
+    3) API abierta del INA (SIyAH) si falta algún puerto o para completar
+       el historial reciente de hasta 20 días.
     4) Último registro válido guardado en el CSV local.
     """
-    encontrados, historial_ina = obtener_series_ina(sesion, fecha_hoy)
+    encontrados: Dict[str, Dict[str, Any]] = {}
+    historial_ina: Dict[str, Dict[str, float]] = {}
     estado_fuente = "en_vivo"
 
-    # Paso 2: Si falta algún puerto en INA, probar tablas HTML de Prefectura Naval
-    puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
-    if puertos_faltantes:
-        for url in PNA_URLS:
-            try:
-                logger.info("Consultando respaldo Prefectura Naval: %s", url)
-                resp = sesion.get(url, timeout=GOB_TIMEOUT)
-                resp.raise_for_status()
-                resp.encoding = resp.apparent_encoding or "utf-8"
-                parcial = _parsear_tabla_pna(resp.text)
-                if parcial:
-                    logger.info("Prefectura HTML OK (%s): %s", url, list(parcial.keys()))
-                else:
-                    logger.warning("Prefectura HTML sin coincidencias (%s, %d bytes).", url, len(resp.text))
-                for k, v in parcial.items():
-                    encontrados.setdefault(k, v)
-                if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
-                    break
-            except Exception as exc:
-                logger.warning("No se pudo obtener %s (%s).", url, exc)
+    pna_headers = {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "es-AR,es;q=0.9,en;q=0.7",
+        "Referer": "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
+        "Upgrade-Insecure-Requests": "1",
+        "Cache-Control": "no-cache",
+    }
 
-    # Paso 3: Si todavía falta algún puerto, probar espejo JSON abierto Riometrics
+    # Paso 1: Scraping directo de Prefectura Naval Argentina
+    hosts_caidos = set()
+    for url in PNA_URLS:
+        host = url.split("/")[2] if "//" in url else url
+        if host in hosts_caidos:
+            continue
+        try:
+            logger.info("Consultando Prefectura Naval (scraping): %s", url)
+            resp = sesion.get(url, headers=pna_headers, timeout=GOB_TIMEOUT)
+            logger.info(
+                "Prefectura respondió HTTP %s (%d bytes) desde %s",
+                resp.status_code,
+                len(resp.text),
+                url,
+            )
+            resp.raise_for_status()
+            resp.encoding = resp.apparent_encoding or "utf-8"
+            parcial = _parsear_tabla_pna(resp.text)
+            if parcial:
+                logger.info("Prefectura HTML OK (%s): %s", url, list(parcial.keys()))
+            else:
+                logger.warning(
+                    "Prefectura HTML sin coincidencias (%s, %d bytes).",
+                    url,
+                    len(resp.text),
+                )
+            for k, v in parcial.items():
+                encontrados.setdefault(k, v)
+            if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
+                break
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            logger.warning("Host %s no responde (%s). Se omite.", host, exc)
+            hosts_caidos.add(host)
+        except Exception as exc:
+            logger.warning("No se pudo obtener %s (%s).", url, exc)
+
+    # Paso 2: Si falta algún puerto, probar espejo JSON abierto Riometrics
     puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
     if puertos_faltantes:
         espejo = obtener_alturas_riometrics(sesion)
         for k, v in espejo.items():
             encontrados.setdefault(k, v)
 
+    # Paso 3: Si falta algún puerto o tenemos pocos días en el CSV, consultar INA (SIyAH)
+    puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
+    if puertos_faltantes or len(historico) < 5:
+        ina_datos, historial_ina = obtener_series_ina(sesion, fecha_hoy)
+        for k, v in ina_datos.items():
+            encontrados.setdefault(k, v)
+
     if not encontrados:
         estado_fuente = "ultimo_registro_guardado"
         logger.warning(
-            "Prefectura no respondió con datos legibles. Se usa el último registro guardado."
+            "Ninguna fuente respondió con datos legibles de alturas. Se usa el último registro guardado."
         )
     elif "formosa" not in encontrados:
         estado_fuente = "parcial_con_respaldo"
         logger.warning(
-            "No se encontró FORMOSA en la tabla de Prefectura. Se respalda con CSV."
+            "No se encontró FORMOSA en las fuentes consultadas. Se respalda con CSV."
         )
 
     # Completar cada puerto (Formosa, Pilcomayo, Bermejo) y calcular variación diaria
