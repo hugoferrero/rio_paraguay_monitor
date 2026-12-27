@@ -1,0 +1,6 @@
+{
+  "name": "Monitor Río Paraguay - Formosa",
+  "description": "Sistema ciudadano de seguimiento del Río Paraguay en Formosa de lo macro (El Niño) a lo micro (puerto local), con estilo claro tipo app del clima.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

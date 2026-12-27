@@ -1,0 +1,2274 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b132b" />
+    <title>Monitor Río Paraguay - Formosa</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script
+      src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+      defer
+    ></script>
+    <style>
+      :root {
+        --bg-canvas: #0b132b;
+        --bg-canvas-deep: #070d1f;
+        --bg-sky-tint: #15264c;
+        --surface-card: #1c2541;
+        --surface-soft: #151e37;
+        --surface-header: rgba(11, 19, 43, 0.88);
+        --border-subtle: rgba(148, 163, 184, 0.16);
+        --text-primary: #f8fafc;
+        --text-secondary: #cbd5e1;
+        --text-muted: #94a3b8;
+        --accent-sky: #38bdf8;
+        --accent-sky-strong: #0ea5e9;
+        --accent-sky-soft: rgba(56, 189, 248, 0.14);
+        --state-normal: #22c55e;
+        --state-atencion: #f59e0b;
+        --state-alerta: #f97316;
+        --state-evacuacion: #ef4444;
+        --state-color: #22c55e;
+        --radius-card: 22px;
+        --radius-inner: 14px;
+        --shadow-card: 0 12px 28px rgba(4, 9, 24, 0.36);
+        --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont,
+          "Segoe UI", system-ui, sans-serif;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+        min-height: 100%;
+      }
+
+      body {
+        background-image: radial-gradient(
+            120% 420px at 50% 0%,
+            var(--bg-sky-tint) 0%,
+            var(--bg-canvas) 68%
+          ),
+          linear-gradient(180deg, var(--bg-canvas) 0%, var(--bg-canvas-deep) 100%);
+        background-repeat: no-repeat;
+        line-height: 1.5;
+        padding-bottom: calc(36px + env(safe-area-inset-bottom));
+      }
+
+      button,
+      a,
+      input {
+        font-family: inherit;
+      }
+
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--accent-sky);
+        outline-offset: 2px;
+      }
+
+      .tabular {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ---------------- Barra superior compacta ---------------- */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background: var(--surface-header);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border-subtle);
+        padding-top: env(safe-area-inset-top);
+      }
+
+      .topbar-inner {
+        max-width: 980px;
+        margin: 0 auto;
+        height: 56px;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .brand {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .btn-refresh {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.38);
+        background: var(--accent-sky-soft);
+        color: #e0f2fe;
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+          background-color 0.16s ease;
+      }
+
+      @media (max-width: 400px) {
+        .topbar-inner {
+          padding: 0 12px;
+          gap: 8px;
+        }
+        .brand {
+          font-size: 14.5px;
+        }
+        .btn-refresh {
+          padding: 0 11px;
+          font-size: 12px;
+        }
+      }
+
+      .btn-refresh:hover {
+        background: rgba(56, 189, 248, 0.24);
+      }
+
+      .btn-refresh:active {
+        transform: scale(0.96);
+      }
+
+      .btn-refresh:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+
+      .icon-spin {
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+      }
+
+      .is-loading .icon-spin {
+        animation: spin 0.9s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* ---------------- Contenedor principal ---------------- */
+      .container {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .grid-secondary {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      @media (min-width: 820px) {
+        .container {
+          padding: 22px 24px 28px;
+          gap: 20px;
+        }
+        .grid-secondary {
+          grid-template-columns: 1.2fr 0.8fr;
+          align-items: start;
+          gap: 20px;
+        }
+      }
+
+      /* ---------------- Aviso de respaldo / sin conexión ---------------- */
+      .notice-banner {
+        display: none;
+        background: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        border-radius: var(--radius-inner);
+        padding: 14px 16px;
+        color: #fef3c7;
+        font-size: 13.5px;
+        line-height: 1.48;
+      }
+
+      .notice-banner.visible {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .notice-banner.info {
+        background: rgba(56, 189, 248, 0.11);
+        border-color: rgba(56, 189, 248, 0.34);
+        color: #e0f2fe;
+      }
+
+      .notice-title {
+        font-weight: 700;
+        color: var(--text-primary);
+        margin: 0;
+        font-size: 14px;
+      }
+
+      .notice-text {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 13px;
+      }
+
+      .notice-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .btn-inline {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--border-subtle);
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text-primary);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.16s ease, transform 0.16s ease;
+      }
+
+      .btn-inline:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .btn-inline:active {
+        transform: scale(0.97);
+      }
+
+      /* ---------------- Tarjetas base ---------------- */
+      .card {
+        background: var(--surface-card);
+        border-radius: var(--radius-card);
+        padding: 20px;
+        box-shadow: var(--shadow-card);
+      }
+
+      .card-header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 14px;
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 700;
+        line-height: 1.28;
+        letter-spacing: -0.01em;
+        text-wrap: balance;
+        color: var(--text-primary);
+      }
+
+      .card-subtitle {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--text-muted);
+        line-height: 1.45;
+      }
+
+      /* ---------------- Tarjeta Principal (Hero) ---------------- */
+      .hero-card {
+        background: linear-gradient(
+          155deg,
+          #223055 0%,
+          #1c2541 58%,
+          #17203a 100%
+        );
+        position: relative;
+        overflow: hidden;
+      }
+
+      .hero-card::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 4px;
+        background: var(--state-color);
+        opacity: 0.95;
+      }
+
+      .hero-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+
+      .hero-location {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .hero-city {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: var(--text-primary);
+      }
+
+      .hero-river {
+        margin: 0;
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .state-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #0b132b;
+        background: var(--state-color);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .hero-main {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px 18px;
+        margin-bottom: 14px;
+      }
+
+      .hero-level {
+        font-size: clamp(3.1rem, 13vw, 4.6rem);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.03em;
+        color: var(--text-primary);
+      }
+
+      .hero-level .unit {
+        font-size: 0.42em;
+        font-weight: 600;
+        color: var(--text-secondary);
+        margin-left: 6px;
+        letter-spacing: 0;
+      }
+
+      .hero-trend {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--accent-sky);
+      }
+
+      .hero-trend svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+      }
+
+      .hero-summary {
+        margin: 0 0 18px;
+        font-size: 15.5px;
+        line-height: 1.55;
+        color: var(--text-secondary);
+        max-width: 65ch;
+      }
+
+      .hero-thresholds {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      @media (max-width: 400px) {
+        .hero-thresholds {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+      }
+
+      .threshold-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .threshold-label {
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .threshold-label strong {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
+      .threshold-value {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .hero-updated {
+        margin: 14px 0 0;
+        font-size: 12.5px;
+        color: var(--text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+
+      /* ---------------- Botón destacado Google Flood Hub ---------------- */
+      .flood-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        width: 100%;
+        min-height: 60px;
+        padding: 14px 18px;
+        border-radius: var(--radius-inner);
+        background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+        color: #ffffff;
+        text-decoration: none;
+        box-shadow: 0 10px 24px rgba(2, 132, 199, 0.28);
+        transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+          filter 0.16s ease;
+      }
+
+      .flood-link:hover {
+        filter: brightness(1.07);
+      }
+
+      .flood-link:active {
+        transform: scale(0.985);
+      }
+
+      .flood-link-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .flood-icon-wrap {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.16);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .flood-text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .flood-title {
+        font-size: 14.5px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+
+      .flood-sub {
+        font-size: 12.5px;
+        color: rgba(255, 255, 255, 0.86);
+      }
+
+      /* ---------------- Controles segmentados ---------------- */
+      .segmented {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        background: var(--surface-soft);
+        border-radius: 12px;
+        margin-bottom: 14px;
+        max-width: 100%;
+        overflow-x: auto;
+      }
+
+      .seg-btn {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 8px 12px;
+        min-height: 38px;
+        border-radius: 9px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background-color 0.16s ease, color 0.16s ease;
+      }
+
+      .seg-btn.active {
+        background: #2b3a63;
+        color: var(--text-primary);
+      }
+
+      .controls-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      .controls-row .segmented {
+        margin-bottom: 0;
+      }
+
+      /* ---------------- Contenedores de gráficos ---------------- */
+      .chart-wrap {
+        position: relative;
+        width: 100%;
+        height: 265px;
+      }
+
+      .chart-wrap.tall {
+        height: 290px;
+      }
+
+      .chart-empty {
+        display: none;
+        height: 100%;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        color: var(--text-muted);
+        font-size: 13.5px;
+        padding: 20px;
+        background: var(--surface-soft);
+        border-radius: var(--radius-inner);
+      }
+
+      .chart-empty.visible {
+        display: flex;
+      }
+
+      .chart-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 12px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .legend-line {
+        width: 18px;
+        height: 3px;
+        border-radius: 2px;
+      }
+
+      .legend-line.dashed {
+        background: repeating-linear-gradient(
+          90deg,
+          currentColor 0,
+          currentColor 4px,
+          transparent 4px,
+          transparent 8px
+        );
+      }
+
+      .legend-swatch {
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+      }
+
+      .card-note {
+        margin: 12px 0 0;
+        font-size: 13px;
+        color: var(--text-muted);
+        line-height: 1.48;
+      }
+
+      .rain-local-line {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border-subtle);
+        font-size: 13.5px;
+        color: var(--text-secondary);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+      }
+
+      /* ---------------- Presión de lluvias y Puertos vecinos ---------------- */
+      .pressure-box {
+        padding-bottom: 14px;
+        margin-bottom: 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .pressure-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .pressure-label {
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .pressure-level {
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .pressure-desc {
+        margin: 0;
+        font-size: 14px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      .pressure-highlight {
+        margin: 2px 0 0;
+        font-size: 13px;
+        color: #bae6fd;
+        font-weight: 600;
+      }
+
+      .neighbors-section {
+        margin-top: 18px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .neighbors-title {
+        margin: 0 0 12px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .neighbors-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      @media (max-width: 390px) {
+        .neighbors-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .neighbor-item {
+        background: var(--surface-soft);
+        border-radius: var(--radius-inner);
+        padding: 13px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .neighbor-name {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .neighbor-role {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .neighbor-height {
+        margin-top: 6px;
+        font-size: 24px;
+        font-weight: 800;
+        color: var(--text-primary);
+        letter-spacing: -0.02em;
+      }
+
+      .neighbor-trend {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .neighbors-desc {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      /* ---------------- Medidor Macro: El Niño ---------------- */
+      .nino-status-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+
+      .nino-label {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--text-primary);
+      }
+
+      .nino-diff {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+
+      .thermo-wrap {
+        padding: 10px 0 6px;
+      }
+
+      .thermo-track {
+        position: relative;
+        height: 16px;
+        border-radius: 999px;
+        background: linear-gradient(
+          90deg,
+          #38bdf8 0%,
+          #22c55e 38%,
+          #f59e0b 58%,
+          #f97316 76%,
+          #ef4444 100%
+        );
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+      }
+
+      .thermo-marker {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: #ffffff;
+        border: 3px solid var(--bg-canvas);
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+        transform: translate(-50%, -50%);
+        transition: left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .thermo-labels {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .thermo-labels span:nth-child(2) {
+        text-align: center;
+      }
+
+      .thermo-labels span:nth-child(3) {
+        text-align: center;
+      }
+
+      .thermo-labels span:nth-child(4) {
+        text-align: right;
+      }
+
+      .nino-desc {
+        margin: 16px 0 0;
+        font-size: 14.5px;
+        color: var(--text-secondary);
+        line-height: 1.55;
+      }
+
+      .nino-ref {
+        margin: 12px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Pie de página simple ---------------- */
+      .footer {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 4px 16px 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .footer-link {
+        border: 0;
+        background: none;
+        padding: 8px 4px;
+        min-height: 36px;
+        color: var(--accent-sky);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      /* ---------------- Modal de configuración de URL GitHub ---------------- */
+      .modal-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgba(5, 10, 24, 0.72);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        align-items: flex-end;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .modal-backdrop.open {
+        display: flex;
+      }
+
+      @media (min-width: 600px) {
+        .modal-backdrop {
+          align-items: center;
+        }
+      }
+
+      .modal-sheet {
+        width: 100%;
+        max-width: 500px;
+        background: #1c2541;
+        border: 1px solid var(--border-subtle);
+        border-radius: 22px;
+        padding: 22px 20px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      }
+
+      .modal-title {
+        margin: 0 0 6px;
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .modal-desc {
+        margin: 0 0 14px;
+        font-size: 13.5px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      .modal-label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      .modal-input {
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: #0f1730;
+        color: var(--text-primary);
+        font-size: 13.5px;
+        margin-bottom: 8px;
+      }
+
+      .modal-error {
+        margin: 0 0 12px;
+        font-size: 12.5px;
+        color: #fca5a5;
+        min-height: 18px;
+      }
+
+      .modal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+      }
+
+      .btn-primary {
+        border: 0;
+        min-height: 44px;
+        padding: 0 18px;
+        border-radius: 11px;
+        background: var(--accent-sky-strong);
+        color: #ffffff;
+        font-size: 13.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">Río Paraguay · Formosa</div>
+        <button
+          id="btnRefresh"
+          class="btn-refresh"
+          type="button"
+          aria-label="Actualizar datos ahora"
+        >
+          <svg
+            class="icon-spin"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          <span id="btnRefreshLabel">Actualizar ahora</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Aviso amigable sin conexión o antes de configurar la URL de GitHub -->
+      <section
+        id="noticeBanner"
+        class="notice-banner"
+        role="status"
+        aria-live="polite"
+      >
+        <p id="noticeTitle" class="notice-title"></p>
+        <p id="noticeText" class="notice-text"></p>
+        <div class="notice-actions">
+          <button id="btnRetry" class="btn-inline" type="button">
+            Reintentar
+          </button>
+          <button id="btnOpenConfig" class="btn-inline" type="button">
+            Configurar enlace de datos
+          </button>
+        </div>
+      </section>
+
+      <!-- 1. Tarjeta Principal (Hero) -->
+      <section id="heroCard" class="card hero-card" aria-label="Resumen principal">
+        <div class="hero-top">
+          <div class="hero-location">
+            <h1 id="heroCity" class="hero-city">Puerto Formosa</h1>
+            <p id="heroRiver" class="hero-river">Río Paraguay</p>
+          </div>
+          <span id="stateBadge" class="state-badge">Cargando</span>
+        </div>
+
+        <div class="hero-main">
+          <div class="hero-level tabular">
+            <span id="heroHeight">—</span><span class="unit">m</span>
+          </div>
+          <div id="heroTrend" class="hero-trend tabular">
+            <span id="heroTrendText">Buscando lectura actual...</span>
+          </div>
+        </div>
+
+        <p id="heroSummary" class="hero-summary">
+          Estamos consultando la altura del río y el agua que viene bajando desde
+          Paraguay y Brasil.
+        </p>
+
+        <div class="hero-thresholds">
+          <div class="threshold-item">
+            <span class="threshold-label">
+              Marca de <strong>Alerta (7,80 m)</strong>
+            </span>
+            <span id="textAlerta" class="threshold-value tabular">—</span>
+          </div>
+          <div class="threshold-item">
+            <span class="threshold-label">
+              Marca de <strong>Evacuación (8,30 m)</strong>
+            </span>
+            <span id="textEvacuacion" class="threshold-value tabular">—</span>
+          </div>
+        </div>
+
+        <p id="heroUpdated" class="hero-updated">Esperando primera conexión</p>
+      </section>
+
+      <!-- Botón destacado a Google Flood Hub -->
+      <a
+        id="floodHubLink"
+        class="flood-link"
+        href="https://sites.research.google/floods/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <div class="flood-link-left">
+          <div class="flood-icon-wrap" aria-hidden="true">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+              <line x1="8" y1="2" x2="8" y2="18" />
+              <line x1="16" y1="6" x2="16" y2="22" />
+            </svg>
+          </div>
+          <div class="flood-text">
+            <span class="flood-title">Ver mapa de zonas inundables</span>
+            <span class="flood-sub">Google Flood Hub · Mapa oficial</span>
+          </div>
+        </div>
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <line x1="7" y1="17" x2="17" y2="7" />
+          <polyline points="7 7 17 7 17 17" />
+        </svg>
+      </a>
+
+      <!-- 2. Escala Micro: Próximos 7 días en Formosa -->
+      <section class="card" aria-label="Evolución y próximos 7 días en Formosa">
+        <div class="card-header">
+          <h2 id="microTitle" class="card-title">
+            ¿Cómo viene el río esta semana en Formosa?
+          </h2>
+          <p id="microSubtitle" class="card-subtitle">
+            Altura de los últimos días y estimación para los próximos 7 días
+          </p>
+        </div>
+
+        <div class="controls-row">
+          <div class="segmented" role="group" aria-label="Rango del gráfico">
+            <button
+              type="button"
+              class="seg-btn active"
+              data-micro-mode="semana"
+            >
+              Esta semana
+            </button>
+            <button type="button" class="seg-btn" data-micro-mode="historial">
+              Últimos 14 días
+            </button>
+          </div>
+          <button
+            type="button"
+            id="btnToggleScale"
+            class="seg-btn"
+            style="background: var(--surface-soft)"
+          >
+            Acercar curva
+          </button>
+        </div>
+
+        <div class="chart-wrap">
+          <canvas
+            id="chartMicro"
+            aria-label="Gráfico de altura del río en Formosa"
+          ></canvas>
+          <div id="microEmpty" class="chart-empty">
+            Cuando se carguen los datos verás acá la curva de los últimos días y
+            los próximos 7 días.
+          </div>
+        </div>
+
+        <div class="chart-legend" aria-hidden="true">
+          <span class="legend-item">
+            <span class="legend-line" style="background: #38bdf8"></span>
+            Altura medida
+          </span>
+          <span class="legend-item">
+            <span
+              class="legend-line dashed"
+              style="color: #7dd3fc"
+            ></span>
+            Estimación 7 días
+          </span>
+          <span class="legend-item">
+            <span
+              class="legend-line dashed"
+              style="color: #f97316"
+            ></span>
+            Alerta 7,80 m
+          </span>
+          <span class="legend-item">
+            <span
+              class="legend-line dashed"
+              style="color: #ef4444"
+            ></span>
+            Evacuación 8,30 m
+          </span>
+        </div>
+
+        <p id="microNote" class="card-note">
+          La estimación toma el ritmo actual de Formosa, el movimiento en Puerto
+          Pilcomayo y las lluvias previstas en la zona.
+        </p>
+
+        <div class="rain-local-line tabular">
+          <span id="formosaRainToday">Lluvia hoy en Formosa: —</span>
+          <span aria-hidden="true">·</span>
+          <span id="formosaRainWeek">Próximos 7 días: —</span>
+        </div>
+      </section>
+
+      <div class="grid-secondary">
+        <!-- 3. Escala Meso: El agua que viene bajando -->
+        <section class="card" aria-label="Lluvias río arriba y puertos vecinos">
+          <div class="card-header">
+            <h2 id="mesoTitle" class="card-title">
+              ¿Cuánto llovió y cuánto va a llover río arriba?
+            </h2>
+            <p id="mesoSubtitle" class="card-subtitle">
+              El agua que cae lejos tarda días o semanas en llegar a Formosa
+            </p>
+          </div>
+
+          <div class="pressure-box">
+            <div class="pressure-head">
+              <span class="pressure-label">Presión de agua río arriba</span>
+              <span id="pressureLevel" class="pressure-level">—</span>
+            </div>
+            <p id="pressureDesc" class="pressure-desc">
+              Acá te contamos en pocas palabras cuánta lluvia se junta en Brasil
+              y Paraguay.
+            </p>
+            <p
+              id="pressureHighlight"
+              class="pressure-highlight"
+              style="display: none"
+            ></p>
+          </div>
+
+          <div class="segmented" role="group" aria-label="Período de lluvias">
+            <button
+              type="button"
+              class="seg-btn active"
+              data-rain-mode="corto"
+            >
+              Últimos 7 y próximos 7 días
+            </button>
+            <button type="button" class="seg-btn" data-rain-mode="largo">
+              Último mes y próximos 14 días
+            </button>
+          </div>
+
+          <div class="chart-wrap tall">
+            <canvas
+              id="chartMeso"
+              aria-label="Gráfico de lluvias río arriba"
+            ></canvas>
+            <div id="mesoEmpty" class="chart-empty">
+              Aún no hay datos de lluvias para comparar las 4 zonas.
+            </div>
+          </div>
+
+          <div class="chart-legend" aria-hidden="true">
+            <span class="legend-item">
+              <span
+                class="legend-swatch"
+                style="background: #38bdf8"
+              ></span>
+              Lluvia caída
+            </span>
+            <span class="legend-item">
+              <span
+                class="legend-swatch"
+                style="background: #0284c7"
+              ></span>
+              Lluvia pronosticada
+            </span>
+          </div>
+
+          <div class="neighbors-section">
+            <h3 class="neighbors-title">Puertos vecinos que nos avisan</h3>
+            <div class="neighbors-grid">
+              <div class="neighbor-item">
+                <span class="neighbor-name">Puerto Pilcomayo</span>
+                <span class="neighbor-role">Avisa 2 a 3 días antes</span>
+                <span id="pilHeight" class="neighbor-height tabular">—</span>
+                <span id="pilTrend" class="neighbor-trend tabular">
+                  Sin lectura reciente
+                </span>
+              </div>
+              <div class="neighbor-item">
+                <span class="neighbor-name">Puerto Bermejo</span>
+                <span class="neighbor-role">Aguas abajo (desagüe)</span>
+                <span id="berHeight" class="neighbor-height tabular">—</span>
+                <span id="berTrend" class="neighbor-trend tabular">
+                  Sin lectura reciente
+                </span>
+              </div>
+            </div>
+            <p id="neighborsDesc" class="neighbors-desc">—</p>
+          </div>
+        </section>
+
+        <!-- 4. Escala Macro: El Niño -->
+        <section class="card" aria-label="Estado global del clima El Niño">
+          <div class="card-header">
+            <h2 id="macroTitle" class="card-title">
+              ¿Cómo está el clima global en los próximos meses?
+            </h2>
+            <p id="macroSubtitle" class="card-subtitle">
+              El calentamiento del océano Pacífico influye en las lluvias de
+              nuestra región
+            </p>
+          </div>
+
+          <div class="nino-status-row">
+            <span id="ninoLabel" class="nino-label">—</span>
+            <span id="ninoDiff" class="nino-diff tabular"></span>
+          </div>
+
+          <div class="thermo-wrap">
+            <div
+              class="thermo-track"
+              role="progressbar"
+              id="ninoBar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="50"
+              aria-label="Intensidad de El Niño"
+            >
+              <div id="ninoMarker" class="thermo-marker" style="left: 50%"></div>
+            </div>
+            <div class="thermo-labels">
+              <span>Calmado</span>
+              <span>Débil</span>
+              <span>Moderado</span>
+              <span>Fuerte</span>
+            </div>
+          </div>
+
+          <p id="ninoDesc" class="nino-desc">
+            Cuando el océano se calienta más de lo habitual, suelen darse más
+            tormentas durante los próximos meses en Paraguay y Formosa.
+          </p>
+          <p id="ninoRef" class="nino-ref"></p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span>Monitor Río Paraguay - Formosa</span>
+      <button id="btnFooterConfig" class="footer-link" type="button">
+        Cambiar fuente de datos
+      </button>
+    </footer>
+
+    <!-- Modal para configurar la URL Raw de GitHub sin editar el código -->
+    <div
+      id="configModal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="configModalTitle"
+    >
+      <div class="modal-sheet">
+        <h2 id="configModalTitle" class="modal-title">
+          Conectar datos de GitHub
+        </h2>
+        <p class="modal-desc">
+          Pegá el enlace directo (Raw) al archivo
+          <strong>dashboard_data.json</strong> de tu repositorio público en
+          GitHub. Se guarda en este teléfono para que no tengas que repetirlo.
+        </p>
+        <label class="modal-label" for="inputRepoUrl">
+          URL Raw de dashboard_data.json
+        </label>
+        <input
+          id="inputRepoUrl"
+          class="modal-input"
+          type="url"
+          inputmode="url"
+          placeholder="https://raw.githubusercontent.com/usuario/monitor-rio-paraguay/main/data/dashboard_data.json"
+        />
+        <p id="modalError" class="modal-error" role="alert"></p>
+        <div class="modal-actions">
+          <button id="btnCancelConfig" class="btn-inline" type="button">
+            Cancelar
+          </button>
+          <button id="btnSaveConfig" class="btn-primary" type="button">
+            Guardar y cargar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        // =====================================================================
+        // CONFIGURACIÓN PRINCIPAL:
+        // Reemplazá TU_USUARIO por tu usuario de GitHub antes de compilar el APK
+        // (también podés configurarlo desde la app con el botón inferior).
+        // =====================================================================
+        var DEFAULT_GITHUB_RAW_URL =
+          "https://raw.githubusercontent.com/TU_USUARIO/monitor-rio-paraguay/main/data/dashboard_data.json";
+
+        var STORAGE_KEY_URL = "monitor_rio_py_github_url";
+        var STORAGE_KEY_CACHE = "monitor_rio_py_last_json";
+        var FETCH_TIMEOUT_MS = 12000;
+
+        var state = {
+          data: null,
+          microMode: "semana",
+          rainMode: "corto",
+          zoomMicro: false,
+          chartMicro: null,
+          chartMeso: null,
+        };
+
+        // Atajos DOM
+        var el = function (id) {
+          return document.getElementById(id);
+        };
+
+        function getConfiguredUrl() {
+          try {
+            var saved = localStorage.getItem(STORAGE_KEY_URL);
+            if (saved && saved.trim()) return saved.trim();
+          } catch (_err) {
+            /* localStorage no disponible */
+          }
+          return DEFAULT_GITHUB_RAW_URL;
+        }
+
+        function isPlaceholderUrl(url) {
+          return !url || url.indexOf("TU_USUARIO") !== -1;
+        }
+
+        function saveCachedData(json) {
+          try {
+            localStorage.setItem(STORAGE_KEY_CACHE, JSON.stringify(json));
+          } catch (_err) {
+            /* cuota llena o modo privado */
+          }
+        }
+
+        function loadCachedData() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY_CACHE);
+            if (!raw) return null;
+            return JSON.parse(raw);
+          } catch (_err) {
+            return null;
+          }
+        }
+
+        function formatMeters(val) {
+          if (typeof val !== "number" || !isFinite(val)) return "—";
+          return val.toFixed(2).replace(".", ",");
+        }
+
+        function formatMm(val) {
+          if (typeof val !== "number" || !isFinite(val)) return "—";
+          return Math.round(val) + " mm";
+        }
+
+        function setNotice(visible, title, text, isInfo) {
+          var banner = el("noticeBanner");
+          if (!visible) {
+            banner.classList.remove("visible", "info");
+            return;
+          }
+          el("noticeTitle").textContent = title || "";
+          el("noticeText").textContent = text || "";
+          banner.classList.toggle("info", !!isInfo);
+          banner.classList.add("visible");
+        }
+
+        function setLoading(loading) {
+          var btn = el("btnRefresh");
+          var label = el("btnRefreshLabel");
+          btn.disabled = loading;
+          btn.classList.toggle("is-loading", loading);
+          label.textContent = loading ? "Actualizando..." : "Actualizar ahora";
+        }
+
+        function safeText(value, fallback) {
+          if (value === null || value === undefined || value === "") {
+            return fallback;
+          }
+          return String(value);
+        }
+
+        function renderTrendIcon(trend) {
+          var wrap = el("heroTrend");
+          var oldSvg = wrap.querySelector("svg");
+          if (oldSvg) oldSvg.remove();
+
+          var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "none");
+          svg.setAttribute("stroke", "currentColor");
+          svg.setAttribute("stroke-width", "2.4");
+          svg.setAttribute("stroke-linecap", "round");
+          svg.setAttribute("stroke-linejoin", "round");
+          svg.setAttribute("aria-hidden", "true");
+
+          var path = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            "path"
+          );
+          if (trend === "sube") {
+            path.setAttribute("d", "M7 17L17 7M9 7h8v8");
+            wrap.style.color = "#fb923c";
+          } else if (trend === "baja") {
+            path.setAttribute("d", "M7 7l10 10M17 9v8H9");
+            wrap.style.color = "#38bdf8";
+          } else {
+            path.setAttribute("d", "M5 12h14M13 6l6 6-6 6");
+            wrap.style.color = "#cbd5e1";
+          }
+          svg.appendChild(path);
+          wrap.insertBefore(svg, wrap.firstChild);
+        }
+
+        function formatNeighborChange(port) {
+          if (!port || typeof port.altura_m !== "number") {
+            return "Sin lectura reciente";
+          }
+          var v = port.variacion_cm;
+          if (typeof v !== "number" || !isFinite(v)) {
+            if (port.tendencia === "sube") return "Subiendo";
+            if (port.tendencia === "baja") return "Bajando";
+            return "Estable";
+          }
+          var rounded = Math.round(v);
+          if (rounded >= 2) return "Sube +" + rounded + " cm";
+          if (rounded <= -2) return "Baja " + rounded + " cm";
+          return "Estable hoy";
+        }
+
+        function pickContrastText(hexColor) {
+          if (!hexColor || typeof hexColor !== "string") return "#0b132b";
+          var clean = hexColor.replace("#", "");
+          if (clean.length !== 6) return "#0b132b";
+          var r = parseInt(clean.slice(0, 2), 16);
+          var g = parseInt(clean.slice(2, 4), 16);
+          var b = parseInt(clean.slice(4, 6), 16);
+          var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          return luminance > 0.58 ? "#0b132b" : "#ffffff";
+        }
+
+        // =====================================================================
+        // RENDER PRINCIPAL (Mapeo exacto del JSON de analizar_cuenca.py)
+        // =====================================================================
+        function renderDashboard(data) {
+          if (!data || typeof data !== "object") return;
+          state.data = data;
+
+          var meta = data.meta || {};
+          var resumen = data.resumen_principal || {};
+          var umbrales = resumen.umbrales || {};
+          var micro = data.escala_micro_formosa || {};
+          var meso = data.escala_meso_cuenca || {};
+          var presion = meso.presion_lluvias || {};
+          var vecinos = meso.puertos_vecinos || {};
+          var macro = data.escala_macro_clima || {};
+          var nino = macro.el_nino || {};
+
+          // 1. Hero Card
+          var stateColor = safeText(resumen.estado_color, "#22c55e");
+          document.documentElement.style.setProperty("--state-color", stateColor);
+
+          el("heroCity").textContent = safeText(resumen.ciudad, "Puerto Formosa");
+          el("heroRiver").textContent = safeText(resumen.rio, "Río Paraguay");
+
+          var badge = el("stateBadge");
+          badge.textContent = safeText(resumen.estado_etiqueta, "Normal");
+          badge.style.background = stateColor;
+          badge.style.color = pickContrastText(stateColor);
+
+          el("heroHeight").textContent =
+            typeof resumen.altura_actual_m === "number"
+              ? formatMeters(resumen.altura_actual_m)
+              : "—";
+
+          el("heroTrendText").textContent = safeText(
+            resumen.variacion_texto,
+            "Estable hoy"
+          );
+          renderTrendIcon(resumen.tendencia_hoy);
+
+          el("heroSummary").textContent = safeText(
+            resumen.frase_pronostico,
+            "No hay resumen disponible por el momento."
+          );
+
+          el("textAlerta").textContent = safeText(
+            umbrales.texto_alerta,
+            "Marca oficial: 7,80 m"
+          );
+          el("textEvacuacion").textContent = safeText(
+            umbrales.texto_evacuacion,
+            "Marca oficial: 8,30 m"
+          );
+
+          var updatedText = safeText(meta.actualizado_texto, "Sin fecha de actualización");
+          var prefecturaState = (meta.estado_fuentes || {}).prefectura;
+          if (prefecturaState === "ultimo_registro_guardado") {
+            updatedText += " · Usando el último dato guardado del puerto";
+          }
+          el("heroUpdated").textContent = updatedText;
+
+          // Enlace Google Flood Hub (validar HTTPS)
+          var floodUrl = safeText(meta.enlace_mapa_inundaciones, "");
+          if (floodUrl.indexOf("https://") === 0) {
+            el("floodHubLink").href = floodUrl;
+          }
+
+          // 2. Sección Micro
+          el("microTitle").textContent = safeText(
+            micro.titulo,
+            "¿Cómo viene el río esta semana en Formosa?"
+          );
+          el("microSubtitle").textContent = safeText(
+            micro.subtitulo,
+            "Altura de los últimos días y estimación para los próximos 7 días"
+          );
+          el("microNote").textContent = safeText(
+            micro.nota,
+            "La estimación combina el ritmo actual del río y las lluvias previstas."
+          );
+          el("formosaRainToday").textContent =
+            "Lluvia hoy en Formosa: " + formatMm(micro.lluvia_hoy_formosa_mm);
+          el("formosaRainWeek").textContent =
+            "Próximos 7 días: " + formatMm(micro.lluvia_proxima_semana_formosa_mm);
+
+          renderMicroChart();
+
+          // 3. Sección Meso
+          el("mesoTitle").textContent = safeText(
+            meso.titulo,
+            "¿Cuánto llovió y cuánto va a llover río arriba?"
+          );
+          el("mesoSubtitle").textContent = safeText(
+            meso.subtitulo,
+            "El agua que cae lejos tarda días o semanas en llegar a Formosa"
+          );
+          var pressureEl = el("pressureLevel");
+          pressureEl.textContent = safeText(presion.etiqueta, "—");
+          pressureEl.style.color = safeText(presion.color, "#cbd5e1");
+          el("pressureDesc").textContent = safeText(presion.explicacion, "");
+
+          var hiEl = el("pressureHighlight");
+          if (presion.aviso_destacado) {
+            hiEl.textContent = presion.aviso_destacado;
+            hiEl.style.display = "block";
+          } else {
+            hiEl.style.display = "none";
+          }
+
+          renderMesoChart();
+
+          // Puertos vecinos
+          var pil = vecinos.pilcomayo || {};
+          var ber = vecinos.bermejo || {};
+          el("pilHeight").textContent =
+            typeof pil.altura_m === "number"
+              ? formatMeters(pil.altura_m) + " m"
+              : "—";
+          el("pilTrend").textContent = formatNeighborChange(pil);
+
+          el("berHeight").textContent =
+            typeof ber.altura_m === "number"
+              ? formatMeters(ber.altura_m) + " m"
+              : "—";
+          el("berTrend").textContent = formatNeighborChange(ber);
+
+          el("neighborsDesc").textContent = safeText(
+            vecinos.explicacion,
+            "Todavía no hay lecturas recientes de los puertos vecinos."
+          );
+
+          // 4. Sección Macro (El Niño)
+          el("macroTitle").textContent = safeText(
+            macro.titulo,
+            "¿Cómo está el clima global en los próximos meses?"
+          );
+          el("macroSubtitle").textContent = safeText(
+            macro.subtitulo,
+            "El calentamiento del océano Pacífico influye en las lluvias de nuestra región"
+          );
+
+          var ninoLabel = el("ninoLabel");
+          ninoLabel.textContent = safeText(nino.etiqueta, "Calmado");
+          ninoLabel.style.color = safeText(nino.color, "#22c55e");
+
+          el("ninoDiff").textContent = nino.diferencia_texto
+            ? "Océano: " + nino.diferencia_texto
+            : "";
+
+          var pct =
+            typeof nino.porcentaje_termometro === "number"
+              ? Math.max(0, Math.min(100, nino.porcentaje_termometro))
+              : 50;
+          el("ninoMarker").style.left = pct + "%";
+          el("ninoBar").setAttribute("aria-valuenow", String(pct));
+
+          el("ninoDesc").textContent = safeText(nino.descripcion, "");
+          el("ninoRef").textContent = nino.actualizado_referencia
+            ? "Referencia oceánica: " + nino.actualizado_referencia
+            : "";
+        }
+
+        // =====================================================================
+        // PLUGIN LIVIANO CHART.JS: Líneas punteadas de Alerta y Evacuación
+        // =====================================================================
+        var thresholdLinesPlugin = {
+          id: "thresholdLines",
+          afterDatasetsDraw: function (chart, _args, pluginOptions) {
+            var yScale = chart.scales && chart.scales.y;
+            var area = chart.chartArea;
+            if (!yScale || !area || !pluginOptions || !pluginOptions.lines) return;
+
+            var ctx = chart.ctx;
+            ctx.save();
+            pluginOptions.lines.forEach(function (line) {
+              var y = yScale.getPixelForValue(line.value);
+              if (y < area.top - 2 || y > area.bottom + 2) return;
+
+              ctx.beginPath();
+              ctx.setLineDash([6, 5]);
+              ctx.lineWidth = 1.6;
+              ctx.strokeStyle = line.color;
+              ctx.moveTo(area.left, y);
+              ctx.lineTo(area.right, y);
+              ctx.stroke();
+
+              ctx.setLineDash([]);
+              ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+              var textWidth = ctx.measureText(line.label).width;
+              var labelX = area.right - textWidth - 6;
+              var labelY = y - 6;
+              if (labelY < area.top + 11) labelY = y + 13;
+
+              ctx.fillStyle = "rgba(11, 19, 43, 0.78)";
+              ctx.fillRect(labelX - 4, labelY - 10, textWidth + 8, 13);
+              ctx.fillStyle = line.color;
+              ctx.fillText(line.label, labelX, labelY);
+            });
+            ctx.restore();
+          },
+        };
+
+        // =====================================================================
+        // GRÁFICO 1 (Micro): Altura en Formosa + Proyección 7 días
+        // =====================================================================
+        function renderMicroChart() {
+          var canvas = el("chartMicro");
+          var empty = el("microEmpty");
+          var data = state.data;
+          var micro = data && data.escala_micro_formosa;
+          var umbrales =
+            (data && data.resumen_principal && data.resumen_principal.umbrales) ||
+            {};
+
+          var points = [];
+          if (micro) {
+            points =
+              state.microMode === "historial"
+                ? micro.historial_dias || []
+                : micro.serie_combinada || [];
+          }
+
+          if (!points.length || typeof Chart === "undefined") {
+            if (state.chartMicro) {
+              state.chartMicro.destroy();
+              state.chartMicro = null;
+            }
+            canvas.style.display = "none";
+            empty.textContent =
+              typeof Chart === "undefined" && points.length
+                ? "Sin conexión para cargar el gráfico, pero los números de arriba están actualizados."
+                : "Cuando se carguen los datos verás acá la curva de los últimos días y los próximos 7 días.";
+            empty.classList.add("visible");
+            return;
+          }
+
+          canvas.style.display = "block";
+          empty.classList.remove("visible");
+
+          var labels = points.map(function (p) {
+            return p.etiqueta_dia || p.etiqueta_fecha || p.fecha;
+          });
+          var values = points.map(function (p) {
+            return typeof p.altura_m === "number" ? p.altura_m : null;
+          });
+
+          var alertaM =
+            typeof umbrales.alerta_m === "number" ? umbrales.alerta_m : 7.8;
+          var evacM =
+            typeof umbrales.evacuacion_m === "number"
+              ? umbrales.evacuacion_m
+              : 8.3;
+
+          var validVals = values.filter(function (v) {
+            return typeof v === "number";
+          });
+          var minVal = Math.min.apply(null, validVals);
+          var maxVal = Math.max.apply(null, validVals);
+
+          var yMin, yMax;
+          if (state.zoomMicro) {
+            var span = Math.max(0.6, maxVal - minVal);
+            yMin = Math.max(0, Math.floor((minVal - span * 0.35) * 10) / 10);
+            yMax = Math.ceil((maxVal + span * 0.35) * 10) / 10;
+          } else {
+            yMin = Math.max(0, Math.floor((Math.min(minVal, 1.5) - 0.6) * 2) / 2);
+            yMax = Math.ceil(Math.max(evacM + 0.55, maxVal + 0.6) * 2) / 2;
+          }
+
+          if (state.chartMicro) {
+            state.chartMicro.destroy();
+          }
+
+          state.chartMicro = new Chart(canvas.getContext("2d"), {
+            type: "line",
+            data: {
+              labels: labels,
+              datasets: [
+                {
+                  label: "Altura del río (m)",
+                  data: values,
+                  tension: 0.36,
+                  fill: true,
+                  borderWidth: 3,
+                  borderColor: "#38bdf8",
+                  backgroundColor: function (ctx) {
+                    var c = ctx.chart;
+                    if (!c.chartArea) return "rgba(56, 189, 248, 0.16)";
+                    var g = c.ctx.createLinearGradient(
+                      0,
+                      c.chartArea.top,
+                      0,
+                      c.chartArea.bottom
+                    );
+                    g.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+                    g.addColorStop(1, "rgba(56, 189, 248, 0.0)");
+                    return g;
+                  },
+                  pointRadius: points.map(function (p) {
+                    return p.etiqueta_dia === "Hoy" ? 5 : 3;
+                  }),
+                  pointHoverRadius: 6,
+                  pointBackgroundColor: points.map(function (p) {
+                    if (p.etiqueta_dia === "Hoy") return "#ffffff";
+                    return p.tipo === "proyeccion" ? "#7dd3fc" : "#38bdf8";
+                  }),
+                  pointBorderColor: points.map(function (p) {
+                    return p.etiqueta_dia === "Hoy" ? "#38bdf8" : "#0b132b";
+                  }),
+                  pointBorderWidth: 2,
+                  segment: {
+                    borderDash: function (segCtx) {
+                      var nextPt = points[segCtx.p1DataIndex];
+                      return nextPt && nextPt.tipo === "proyeccion"
+                        ? [6, 5]
+                        : undefined;
+                    },
+                    borderColor: function (segCtx) {
+                      var nextPt = points[segCtx.p1DataIndex];
+                      return nextPt && nextPt.tipo === "proyeccion"
+                        ? "#7dd3fc"
+                        : "#38bdf8";
+                    },
+                  },
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: "index", intersect: false },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: "#0f1730",
+                  borderColor: "rgba(148, 163, 184, 0.25)",
+                  borderWidth: 1,
+                  padding: 10,
+                  titleColor: "#f8fafc",
+                  bodyColor: "#e2e8f0",
+                  callbacks: {
+                    title: function (items) {
+                      var idx = items[0].dataIndex;
+                      var pt = points[idx];
+                      var prefix =
+                        pt.tipo === "proyeccion" ? "Estimación · " : "Medido · ";
+                      return prefix + (pt.etiqueta_fecha || pt.etiqueta_dia);
+                    },
+                    label: function (item) {
+                      return "Altura: " + formatMeters(item.parsed.y) + " m";
+                    },
+                  },
+                },
+                thresholdLines: {
+                  lines: [
+                    {
+                      value: alertaM,
+                      color: "#f97316",
+                      label: "Alerta " + formatMeters(alertaM) + " m",
+                    },
+                    {
+                      value: evacM,
+                      color: "#ef4444",
+                      label: "Evacuación " + formatMeters(evacM) + " m",
+                    },
+                  ],
+                },
+              },
+              scales: {
+                x: {
+                  grid: { display: false },
+                  ticks: {
+                    color: "#94a3b8",
+                    font: { size: 11 },
+                    maxRotation: 0,
+                    autoSkip: true,
+                    maxTicksLimit: 8,
+                  },
+                },
+                y: {
+                  min: yMin,
+                  max: yMax,
+                  grid: {
+                    color: "rgba(148, 163, 184, 0.12)",
+                  },
+                  ticks: {
+                    color: "#94a3b8",
+                    font: { size: 11 },
+                    callback: function (v) {
+                      return Number(v).toFixed(1).replace(".", ",") + " m";
+                    },
+                  },
+                },
+              },
+            },
+            plugins: [thresholdLinesPlugin],
+          });
+        }
+
+        // =====================================================================
+        // GRÁFICO 2 (Meso): Lluvias río arriba por tiempo de viaje
+        // =====================================================================
+        function renderMesoChart() {
+          var canvas = el("chartMeso");
+          var empty = el("mesoEmpty");
+          var zonas =
+            (state.data &&
+              state.data.escala_meso_cuenca &&
+              state.data.escala_meso_cuenca.zonas_lluvia) ||
+            [];
+
+          if (!zonas.length || typeof Chart === "undefined") {
+            if (state.chartMeso) {
+              state.chartMeso.destroy();
+              state.chartMeso = null;
+            }
+            canvas.style.display = "none";
+            empty.textContent =
+              typeof Chart === "undefined" && zonas.length
+                ? "Sin conexión para dibujar el gráfico de lluvias."
+                : "Aún no hay datos de lluvias para comparar las 4 zonas.";
+            empty.classList.add("visible");
+            return;
+          }
+
+          canvas.style.display = "block";
+          empty.classList.remove("visible");
+
+          var isLong = state.rainMode === "largo";
+          var labels = zonas.map(function (z) {
+            var nombre = z.zona_corta || z.zona;
+            if (z.id === "norte_py") nombre = "Concepción";
+            return [nombre, z.etiqueta_corta || ""];
+          });
+
+          var pastData = zonas.map(function (z) {
+            return isLong ? z.llovio_30d_mm || 0 : z.llovio_7d_mm || 0;
+          });
+          var futureData = zonas.map(function (z) {
+            return isLong ? z.llovera_14d_mm || 0 : z.llovera_7d_mm || 0;
+          });
+
+          if (state.chartMeso) {
+            state.chartMeso.destroy();
+          }
+
+          state.chartMeso = new Chart(canvas.getContext("2d"), {
+            type: "bar",
+            data: {
+              labels: labels,
+              datasets: [
+                {
+                  label: isLong ? "Llovió (últimos 30 días)" : "Llovió (últimos 7 días)",
+                  data: pastData,
+                  backgroundColor: "#38bdf8",
+                  borderRadius: 6,
+                  maxBarThickness: 28,
+                },
+                {
+                  label: isLong
+                    ? "Pronóstico (próximos 14 días)"
+                    : "Pronóstico (próximos 7 días)",
+                  data: futureData,
+                  backgroundColor: "#0284c7",
+                  borderRadius: 6,
+                  maxBarThickness: 28,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: "index", intersect: false },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: "#0f1730",
+                  borderColor: "rgba(148, 163, 184, 0.25)",
+                  borderWidth: 1,
+                  padding: 10,
+                  titleColor: "#f8fafc",
+                  bodyColor: "#e2e8f0",
+                  callbacks: {
+                    title: function (items) {
+                      var z = zonas[items[0].dataIndex];
+                      return (z.zona || "") + " · " + (z.etiqueta_llegada || "");
+                    },
+                    label: function (item) {
+                      return item.dataset.label + ": " + formatMm(item.parsed.y);
+                    },
+                  },
+                },
+              },
+              scales: {
+                x: {
+                  grid: { display: false },
+                  ticks: {
+                    color: "#cbd5e1",
+                    font: { size: 11, weight: "600" },
+                    maxRotation: 0,
+                  },
+                },
+                y: {
+                  beginAtZero: true,
+                  grid: { color: "rgba(148, 163, 184, 0.12)" },
+                  ticks: {
+                    color: "#94a3b8",
+                    font: { size: 11 },
+                    callback: function (v) {
+                      return Math.round(v) + " mm";
+                    },
+                  },
+                },
+              },
+            },
+          });
+        }
+
+        // =====================================================================
+        // CARGA DE DATOS DESDE GITHUB RAW (con ?t=timestamp anti-caché)
+        // =====================================================================
+        function fetchWithTimeout(url, timeoutMs) {
+          var controller =
+            typeof AbortController !== "undefined" ? new AbortController() : null;
+          var timer = controller
+            ? setTimeout(function () {
+                controller.abort();
+              }, timeoutMs)
+            : null;
+
+          var options = {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+          };
+          if (controller) options.signal = controller.signal;
+
+          return fetch(url, options).finally(function () {
+            if (timer) clearTimeout(timer);
+          });
+        }
+
+        function loadData() {
+          var baseUrl = getConfiguredUrl();
+
+          if (isPlaceholderUrl(baseUrl)) {
+            setLoading(false);
+            var cachedUnconf = loadCachedData();
+            if (cachedUnconf) renderDashboard(cachedUnconf);
+            setNotice(
+              true,
+              "Falta conectar tu enlace de datos",
+              "Tocá «Configurar enlace de datos» y pegá la URL Raw de tu archivo data/dashboard_data.json en GitHub para ver las mediciones actualizadas.",
+              true
+            );
+            return;
+          }
+
+          var separator = baseUrl.indexOf("?") === -1 ? "?" : "&";
+          var bustUrl = baseUrl + separator + "t=" + Date.now();
+
+          setLoading(true);
+          fetchWithTimeout(bustUrl, FETCH_TIMEOUT_MS)
+            .then(function (resp) {
+              if (!resp.ok) {
+                throw new Error("Respuesta HTTP " + resp.status);
+              }
+              return resp.json();
+            })
+            .then(function (json) {
+              saveCachedData(json);
+              setNotice(false);
+              renderDashboard(json);
+            })
+            .catch(function () {
+              var cached = loadCachedData();
+              if (cached) {
+                renderDashboard(cached);
+                setNotice(
+                  true,
+                  "No pudimos conectarnos ahora",
+                  "Te mostramos los últimos datos que quedaron guardados en tu teléfono. Cuando vuelva la señal, tocá «Reintentar».",
+                  false
+                );
+              } else {
+                setNotice(
+                  true,
+                  "Sin conexión con los datos del río",
+                  "Revisá tu conexión a internet o verificá que la URL Raw de tu repositorio público de GitHub sea correcta.",
+                  false
+                );
+              }
+            })
+            .finally(function () {
+              setLoading(false);
+            });
+        }
+
+        // =====================================================================
+        // MODAL DE CONFIGURACIÓN DE URL RAW
+        // =====================================================================
+        function openConfigModal() {
+          var current = getConfiguredUrl();
+          el("inputRepoUrl").value = isPlaceholderUrl(current) ? "" : current;
+          el("modalError").textContent = "";
+          el("configModal").classList.add("open");
+          setTimeout(function () {
+            el("inputRepoUrl").focus();
+          }, 80);
+        }
+
+        function closeConfigModal() {
+          el("configModal").classList.remove("open");
+        }
+
+        function saveConfigUrl() {
+          var value = el("inputRepoUrl").value.trim();
+          if (!value) {
+            el("modalError").textContent = "Ingresá la URL de tu archivo JSON.";
+            return;
+          }
+          if (value.indexOf("https://") !== 0) {
+            el("modalError").textContent =
+              "El enlace debe empezar con https:// (por ejemplo raw.githubusercontent.com).";
+            return;
+          }
+          try {
+            localStorage.setItem(STORAGE_KEY_URL, value);
+          } catch (_err) {
+            /* continuar igual */
+          }
+          closeConfigModal();
+          loadData();
+        }
+
+        // =====================================================================
+        // EVENTOS DE INTERFAZ
+        // =====================================================================
+        function bindEvents() {
+          el("btnRefresh").addEventListener("click", loadData);
+          el("btnRetry").addEventListener("click", loadData);
+          el("btnOpenConfig").addEventListener("click", openConfigModal);
+          el("btnFooterConfig").addEventListener("click", openConfigModal);
+          el("btnCancelConfig").addEventListener("click", closeConfigModal);
+          el("btnSaveConfig").addEventListener("click", saveConfigUrl);
+
+          el("configModal").addEventListener("click", function (ev) {
+            if (ev.target === el("configModal")) closeConfigModal();
+          });
+
+          document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape") closeConfigModal();
+          });
+
+          // Selector de rango del gráfico de Formosa
+          document
+            .querySelectorAll("[data-micro-mode]")
+            .forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                document
+                  .querySelectorAll("[data-micro-mode]")
+                  .forEach(function (b) {
+                    b.classList.remove("active");
+                  });
+                btn.classList.add("active");
+                state.microMode = btn.getAttribute("data-micro-mode");
+                renderMicroChart();
+              });
+            });
+
+          // Botón para acercar la curva o mostrar siempre 7,80 m y 8,30 m
+          el("btnToggleScale").addEventListener("click", function () {
+            state.zoomMicro = !state.zoomMicro;
+            el("btnToggleScale").textContent = state.zoomMicro
+              ? "Ver marcas 7,80 / 8,30 m"
+              : "Acercar curva";
+            el("btnToggleScale").classList.toggle("active", state.zoomMicro);
+            renderMicroChart();
+          });
+
+          // Selector de período del gráfico de lluvias
+          document
+            .querySelectorAll("[data-rain-mode]")
+            .forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                document
+                  .querySelectorAll("[data-rain-mode]")
+                  .forEach(function (b) {
+                    b.classList.remove("active");
+                  });
+                btn.classList.add("active");
+                state.rainMode = btn.getAttribute("data-rain-mode");
+                renderMesoChart();
+              });
+            });
+        }
+
+        // Inicio rápido: pintar caché local si existe y luego refrescar desde GitHub
+        function init() {
+          bindEvents();
+          var cached = loadCachedData();
+          if (cached) {
+            renderDashboard(cached);
+          }
+          loadData();
+        }
+
+        // Esperar a que termine de cargar el DOM (y Chart.js diferido)
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", init);
+        } else {
+          init();
+        }
+      })();
+    </script>
+  </body>
+</html>

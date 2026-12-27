@@ -1,0 +1,1481 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Monitor Río Paraguay - Formosa
+Script de análisis diario de la cuenca (de lo macro a lo micro).
+
+Qué hace este script (ejecutado cada 3 horas por GitHub Actions):
+1. Escala Micro (Formosa): Obtiene la altura oficial del puerto Formosa desde
+   Prefectura Naval Argentina, actualiza el historial sin duplicar fechas y
+   proyecta la tendencia para los próximos 7 días.
+2. Escala Meso (Río arriba): Consulta las lluvias de los últimos 30 días y el
+   pronóstico a 14 días en 4 puntos clave (Pantanal, Norte de Paraguay,
+   Asunción y Formosa) usando Open-Meteo, más los puertos vecinos Pilcomayo y
+   Bermejo.
+3. Escala Macro (Océano): Consulta la temperatura superficial del Pacífico
+   central en la NOAA para traducir si El Niño está calmado, débil, moderado
+   o fuerte, y qué implica para las lluvias de los próximos meses.
+4. Genera `data/dashboard_data.json` listo para graficar y redactado en
+   lenguaje cotidiano (cero jerga técnica).
+
+Diseño resiliente:
+- Si alguna web oficial tarda en responder o cambia su HTML, usa el último
+  dato válido guardado localmente para que el workflow de GitHub nunca falle.
+- Escritura atómica en CSV y JSON para evitar archivos corruptos.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import logging
+import math
+import os
+import re
+import sys
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib3.util.retry import Retry
+
+import requests
+from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+
+try:
+    from zoneinfo import ZoneInfo
+
+    AR_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+except Exception:
+    # Respaldo fijo UTC-3 para Argentina (no aplica horario de verano)
+    AR_TZ = timezone(timedelta(hours=-3))
+
+
+# ==============================================================================
+# CONFIGURACIÓN GENERAL Y UMBRALES OFICIALES (PUERTO FORMOSA)
+# ==============================================================================
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+CSV_PATH = DATA_DIR / "historico_formosa.csv"
+JSON_PATH = DATA_DIR / "dashboard_data.json"
+
+NIVEL_ATENCION_M = 7.00
+NIVEL_ALERTA_M = 7.80
+NIVEL_EVACUACION_M = 8.30
+
+GOOGLE_FLOOD_HUB_URL = "https://sites.research.google/floods/"
+
+PNA_URLS = [
+    "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
+    "https://www.prefecturanaval.gob.ar/alturas/",
+]
+
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+
+NOAA_WKSST_URL = "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for"
+NOAA_SSTOI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices"
+NOAA_ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
+
+HTTP_TIMEOUT = 25
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+# Zonas ordenadas por tiempo aproximado de viaje del agua hasta Formosa
+ZONAS_LLUVIA = [
+    {
+        "id": "pantanal",
+        "nombre": "Pantanal (Brasil)",
+        "nombre_corto": "Pantanal",
+        "etiqueta_llegada": "Tarda ~45 días en llegar",
+        "etiqueta_corta": "Llega en ~45 días",
+        "dias_llegada": 45,
+        "lat": -16.07,
+        "lon": -57.68,
+        "peso": 0.20,
+    },
+    {
+        "id": "norte_py",
+        "nombre": "Norte de Paraguay",
+        "nombre_corto": "Norte PY",
+        "etiqueta_llegada": "Tarda ~12 días en llegar",
+        "etiqueta_corta": "Llega en ~12 días",
+        "dias_llegada": 12,
+        "lat": -23.40,
+        "lon": -57.43,
+        "peso": 0.30,
+    },
+    {
+        "id": "asuncion",
+        "nombre": "Asunción (Paraguay)",
+        "nombre_corto": "Asunción",
+        "etiqueta_llegada": "Tarda ~5 días en llegar",
+        "etiqueta_corta": "Llega en ~5 días",
+        "dias_llegada": 5,
+        "lat": -25.28,
+        "lon": -57.63,
+        "peso": 0.30,
+    },
+    {
+        "id": "formosa",
+        "nombre": "Formosa (Ciudad)",
+        "nombre_corto": "Formosa",
+        "etiqueta_llegada": "Impacto directo hoy",
+        "etiqueta_corta": "Ya está acá",
+        "dias_llegada": 0,
+        "lat": -26.18,
+        "lon": -58.17,
+        "peso": 0.20,
+    },
+]
+
+CSV_FIELDNAMES = [
+    "fecha",
+    "altura_formosa_m",
+    "variacion_formosa_cm",
+    "altura_pilcomayo_m",
+    "variacion_pilcomayo_cm",
+    "altura_bermejo_m",
+    "variacion_bermejo_cm",
+    "lluvia_formosa_mm",
+    "lluvia_asuncion_mm",
+    "lluvia_norte_py_mm",
+    "lluvia_pantanal_mm",
+    "nino_valor_c",
+    "estado_pna",
+]
+
+DIAS_SEMANA_CORTOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+MESES_CORTOS = [
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sep",
+    "oct",
+    "nov",
+    "dic",
+]
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("monitor_rio_paraguay")
+
+
+# ==============================================================================
+# UTILIDADES DE RED, TEXTO Y ARCHIVOS
+# ==============================================================================
+
+
+def crear_sesion_http() -> requests.Session:
+    """Crea una sesión HTTP con reintentos automáticos ante fallos temporales."""
+    sesion = requests.Session()
+    reintentos = Retry(
+        total=3,
+        read=3,
+        connect=3,
+        backoff_factor=1.5,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=("GET",),
+    )
+    adaptador = HTTPAdapter(max_retries=reintentos)
+    sesion.mount("https://", adaptador)
+    sesion.mount("http://", adaptador)
+    sesion.headers.update(
+        {
+            "User-Agent": USER_AGENT,
+            "Accept-Language": "es-AR,es;q=0.9,en;q=0.7",
+        }
+    )
+    return sesion
+
+
+def normalizar_texto(texto: str) -> str:
+    """Quita tildes, colapsa espacios y pasa a mayúsculas para comparar fácil."""
+    sin_tildes = (
+        unicodedata.normalize("NFKD", texto or "")
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    return re.sub(r"\s+", " ", sin_tildes).strip().upper()
+
+
+def parsear_numero(valor: Any) -> Optional[float]:
+    """Convierte textos numéricos con coma o punto decimal a float seguro."""
+    if valor is None:
+        return None
+    if isinstance(valor, (int, float)):
+        fval = float(valor)
+        return fval if math.isfinite(fval) else None
+    texto = str(valor).strip()
+    if not texto or texto in {"-", "--", "S/D", "SD", "N/D", "s/d"}:
+        return None
+    coincidencia = re.search(r"[-+]?\d+(?:[.,]\d+)?", texto.replace(" ", ""))
+    if not coincidencia:
+        return None
+    num_str = coincidencia.group(0)
+    # Si trae coma y punto, asumimos formato local "1.234,56"
+    if "," in num_str and "." in num_str:
+        num_str = num_str.replace(".", "").replace(",", ".")
+    elif "," in num_str:
+        num_str = num_str.replace(",", ".")
+    try:
+        resultado = float(num_str)
+        return resultado if math.isfinite(resultado) else None
+    except ValueError:
+        return None
+
+
+def formatear_m_es(valor: Optional[float]) -> str:
+    """Formatea metros en estilo argentino (ej: 5,42 m)."""
+    if valor is None:
+        return "—"
+    return f"{valor:.2f}".replace(".", ",") + " m"
+
+
+def formatear_fecha_corta(fecha_iso: str) -> str:
+    """Convierte 'YYYY-MM-DD' en etiqueta corta tipo 'Lun 28'."""
+    try:
+        dt = date.fromisoformat(fecha_iso)
+        return f"{DIAS_SEMANA_CORTOS[dt.weekday()]} {dt.day}"
+    except ValueError:
+        return fecha_iso
+
+
+def formatear_fecha_larga(fecha_iso: str) -> str:
+    """Convierte 'YYYY-MM-DD' en '28 dic'."""
+    try:
+        dt = date.fromisoformat(fecha_iso)
+        return f"{dt.day} {MESES_CORTOS[dt.month - 1]}"
+    except ValueError:
+        return fecha_iso
+
+
+def escribir_texto_atomico(ruta: Path, contenido: str) -> None:
+    """Escribe primero a un archivo temporal y luego reemplaza el destino."""
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(ruta.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8", newline="") as f:
+        f.write(contenido)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, ruta)
+
+
+def redondear_seguro(valor: Optional[float], decimales: int = 2) -> Optional[float]:
+    if valor is None or not math.isfinite(valor):
+        return None
+    return round(float(valor), decimales)
+
+
+# ==============================================================================
+# HISTORIAL LOCAL CSV (SIN DUPLICAR FECHAS)
+# ==============================================================================
+
+
+def cargar_historico_csv() -> List[Dict[str, str]]:
+    """Lee el CSV histórico si existe; devuelve una lista ordenada por fecha."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not CSV_PATH.exists():
+        logger.info("No existe %s aún. Se creará uno nuevo.", CSV_PATH.name)
+        return []
+
+    filas: List[Dict[str, str]] = []
+    try:
+        with CSV_PATH.open("r", encoding="utf-8", newline="") as f:
+            lector = csv.DictReader(f)
+            for fila in lector:
+                fecha = (fila.get("fecha") or "").strip()
+                if fecha:
+                    filas.append(fila)
+    except Exception as exc:
+        logger.warning("No se pudo leer el CSV histórico (%s). Se continúa.", exc)
+        return []
+
+    filas.sort(key=lambda r: r.get("fecha", ""))
+    return filas
+
+
+def guardar_historico_csv(filas: List[Dict[str, str]]) -> None:
+    """Guarda el CSV histórico deduplicando por fecha y ordenando cronológicamente."""
+    por_fecha: Dict[str, Dict[str, str]] = {}
+    for fila in filas:
+        fecha = (fila.get("fecha") or "").strip()
+        if not fecha:
+            continue
+        limpia = {campo: str(fila.get(campo, "") or "") for campo in CSV_FIELDNAMES}
+        por_fecha[fecha] = limpia
+
+    ordenadas = [por_fecha[k] for k in sorted(por_fecha.keys())]
+
+    from io import StringIO
+
+    buffer = StringIO()
+    escritor = csv.DictWriter(buffer, fieldnames=CSV_FIELDNAMES)
+    escritor.writeheader()
+    escritor.writerows(ordenadas)
+    escribir_texto_atomico(CSV_PATH, buffer.getvalue())
+    logger.info("Historial CSV guardado (%d días registrados).", len(ordenadas))
+
+
+def ultimo_valor_csv(
+    filas: List[Dict[str, str]], columna: str
+) -> Optional[float]:
+    """Busca el valor numérico más reciente disponible para una columna."""
+    for fila in reversed(filas):
+        val = parsear_numero(fila.get(columna))
+        if val is not None:
+            return val
+    return None
+
+
+def valor_dia_anterior_csv(
+    filas: List[Dict[str, str]], columna: str, fecha_hoy: str
+) -> Optional[float]:
+    """Devuelve el último valor registrado antes de `fecha_hoy`."""
+    for fila in reversed(filas):
+        f = (fila.get("fecha") or "").strip()
+        if f and f < fecha_hoy:
+            val = parsear_numero(fila.get(columna))
+            if val is not None:
+                return val
+    return None
+
+
+# ==============================================================================
+# 1. EXTRACCIÓN DE ALTURAS - PREFECTURA NAVAL ARGENTINA
+# ==============================================================================
+
+
+def _extraer_variacion_fila(celdas: List[str], texto_fila: str) -> Optional[float]:
+    """
+    Intenta leer la variación diaria en centímetros desde una fila de Prefectura.
+    Prefectura suele mostrar la variación en metros (+0,04) o un estado textual
+    como 'S' (sube), 'B' (baja) o 'E' (estacionado).
+    """
+    for celda in celdas:
+        limpia = normalizar_texto(celda)
+        # Busca valores firmados tipo +0.05 o -0.12
+        if re.fullmatch(r"[-+]\s*\d+[.,]\d+", celda.strip()):
+            val = parsear_numero(celda)
+            if val is not None and abs(val) < 5.0:
+                return round(val * 100.0, 1)
+    # Si la fila tiene columnas con signo explícito junto a la altura
+    coincidencia = re.search(r"([+-]\s*\d+[.,]\d{1,2})\b", texto_fila)
+    if coincidencia:
+        val = parsear_numero(coincidencia.group(1))
+        if val is not None and abs(val) < 5.0:
+            return round(val * 100.0, 1)
+    return None
+
+
+def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
+    """Extrae Formosa, Pilcomayo y Bermejo desde las tablas HTML de Prefectura."""
+    soup = BeautifulSoup(html, "html.parser")
+    puertos_encontrados: Dict[str, Dict[str, Any]] = {}
+
+    objetivos = {
+        "formosa": {"nombres": ["FORMOSA"], "rio": "PARAGUAY"},
+        "pilcomayo": {"nombres": ["PILCOMAYO"], "rio": "PARAGUAY"},
+        "bermejo": {"nombres": ["BERMEJO", "PUERTO BERMEJO"], "rio": "PARAGUAY"},
+    }
+
+    for tr in soup.find_all("tr"):
+        celdas = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
+        if len(celdas) < 3:
+            continue
+
+        celdas_norm = [normalizar_texto(c) for c in celdas]
+        puerto_celda = celdas_norm[0]
+        texto_fila_norm = " | ".join(celdas_norm)
+
+        for clave, regla in objetivos.items():
+            if clave in puertos_encontrados:
+                continue
+
+            coincide_nombre = any(
+                puerto_celda == nombre or puerto_celda.startswith(nombre + " ")
+                for nombre in regla["nombres"]
+            )
+            if not coincide_nombre:
+                continue
+
+            # Si menciona otro río distinto a Paraguay (p. ej. otro Bermejo), omitir
+            if "RIO" in texto_fila_norm or any(
+                r in texto_fila_norm for r in ("PARANA", "URUGUAY", "PLATA", "IGUAZU")
+            ):
+                if regla["rio"] not in texto_fila_norm and clave != "formosa":
+                    continue
+
+            # Buscar la columna de altura (descarta índices/puertos/años)
+            altura_m: Optional[float] = None
+            idx_altura = -1
+            for idx, celda in enumerate(celdas[1:], start=1):
+                c_txt = celda.strip()
+                if not c_txt:
+                    continue
+                # Omitir fechas (dd/mm o hh:mm)
+                if "/" in c_txt or ":" in c_txt or "-" in c_txt and len(c_txt) >= 8:
+                    continue
+                # Omitir estados de texto puro
+                c_norm = normalizar_texto(c_txt)
+                if c_norm in {"CRECE", "BAJA", "ESTAC", "ESTACIONADO", "PARAGUAY", "S/D"}:
+                    continue
+                val = parsear_numero(c_txt)
+                if val is not None and -2.0 <= val <= 16.0:
+                    altura_m = round(val, 2)
+                    idx_altura = idx
+                    break
+
+            if altura_m is None:
+                continue
+
+            # Buscar variación numérica (cm) en columnas posteriores a la altura
+            variacion_cm: Optional[float] = None
+            if idx_altura + 1 < len(celdas):
+                variacion_cm = _extraer_variacion_fila(
+                    celdas[idx_altura + 1 :], " ".join(celdas[idx_altura + 1 :])
+                )
+
+            # Detectar dirección textual si Prefectura la informa
+            direccion_txt = ""
+            if re.search(r"\b(CRECE|SUBE)\b", texto_fila_norm):
+                direccion_txt = "sube"
+            elif re.search(r"\bBAJA\b", texto_fila_norm):
+                direccion_txt = "baja"
+            elif re.search(r"\b(ESTAC|ESTACIONADO)\b", texto_fila_norm):
+                direccion_txt = "estacionado"
+
+            puertos_encontrados[clave] = {
+                "altura_m": altura_m,
+                "variacion_cm": variacion_cm,
+                "tendencia_txt": direccion_txt,
+                "fila_cruda": " | ".join(celdas[:6]),
+            }
+
+    return puertos_encontrados
+
+
+def obtener_alturas_pna(
+    sesion: requests.Session,
+    historico: List[Dict[str, str]],
+    fecha_hoy: str,
+) -> Tuple[Dict[str, Dict[str, Any]], str]:
+    """
+    Descarga los registros oficiales de Prefectura Naval Argentina.
+    Si la web falla o no responde, usa los últimos valores guardados en el CSV.
+    """
+    encontrados: Dict[str, Dict[str, Any]] = {}
+    estado_fuente = "en_vivo"
+
+    for url in PNA_URLS:
+        try:
+            logger.info("Consultando Prefectura Naval: %s", url)
+            resp = sesion.get(url, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            resp.encoding = resp.apparent_encoding or "utf-8"
+            parcial = _parsear_tabla_pna(resp.text)
+            for k, v in parcial.items():
+                encontrados.setdefault(k, v)
+            if "formosa" in encontrados:
+                break
+        except Exception as exc:
+            logger.warning("No se pudo obtener %s (%s).", url, exc)
+
+    if not encontrados:
+        estado_fuente = "ultimo_registro_guardado"
+        logger.warning(
+            "Prefectura no respondió con datos legibles. Se usa el último registro guardado."
+        )
+    elif "formosa" not in encontrados:
+        estado_fuente = "parcial_con_respaldo"
+        logger.warning(
+            "No se encontró FORMOSA en la tabla de Prefectura. Se respalda con CSV."
+        )
+
+    # Completar cada puerto (Formosa, Pilcomayo, Bermejo) y calcular variación diaria
+    resultado: Dict[str, Dict[str, Any]] = {}
+    config_puertos = [
+        ("formosa", "Formosa", "altura_formosa_m", "variacion_formosa_cm"),
+        ("pilcomayo", "Puerto Pilcomayo", "altura_pilcomayo_m", "variacion_pilcomayo_cm"),
+        ("bermejo", "Puerto Bermejo", "altura_bermejo_m", "variacion_bermejo_cm"),
+    ]
+
+    for clave, nombre_visible, col_alt, col_var in config_puertos:
+        dato = encontrados.get(clave)
+        altura_m = dato["altura_m"] if dato else ultimo_valor_csv(historico, col_alt)
+        variacion_cm = dato["variacion_cm"] if dato else None
+        tendencia_txt = dato["tendencia_txt"] if dato else ""
+        en_vivo = dato is not None
+
+        # Si Prefectura no dio variación en cm, la calculamos contra el día anterior en CSV
+        if variacion_cm is None and altura_m is not None:
+            alt_ayer = valor_dia_anterior_csv(historico, col_alt, fecha_hoy)
+            if alt_ayer is not None:
+                variacion_cm = round((altura_m - alt_ayer) * 100.0, 1)
+            else:
+                # Como último recurso conservador, usar la última variación conocida si no es en vivo
+                if not en_vivo:
+                    variacion_cm = ultimo_valor_csv(historico, col_var)
+
+        # Inferir tendencia verbal coherente
+        if variacion_cm is not None:
+            if variacion_cm >= 2.0:
+                tendencia = "sube"
+            elif variacion_cm <= -2.0:
+                tendencia = "baja"
+            else:
+                tendencia = "estacionado"
+        elif tendencia_txt:
+            tendencia = tendencia_txt
+        else:
+            tendencia = "estacionado"
+
+        resultado[clave] = {
+            "nombre": nombre_visible,
+            "altura_m": redondear_seguro(altura_m, 2),
+            "altura_texto": formatear_m_es(altura_m),
+            "variacion_cm": redondear_seguro(variacion_cm, 1),
+            "tendencia": tendencia,
+            "en_vivo": en_vivo,
+        }
+
+    return resultado, estado_fuente
+
+
+# ==============================================================================
+# 2. EXTRACCIÓN DE LLUVIAS - OPEN-METEO (4 ZONAS DE LA CUENCA)
+# ==============================================================================
+
+
+def obtener_lluvias_cuenca(sesion: requests.Session) -> Tuple[List[Dict[str, Any]], bool]:
+    """
+    Consulta Open-Meteo (past_days=30, forecast_days=14) para las 4 zonas
+    ordenadas por tiempo de llegada del agua hasta Formosa.
+    """
+    hoy_iso = datetime.now(AR_TZ).date().isoformat()
+    resultados: List[Dict[str, Any]] = []
+    al_menos_una_ok = False
+
+    for zona in ZONAS_LLUVIA:
+        params = {
+            "latitude": zona["lat"],
+            "longitude": zona["lon"],
+            "daily": "precipitation_sum",
+            "past_days": 30,
+            "forecast_days": 14,
+            "timezone": "America/Argentina/Buenos_Aires",
+        }
+        try:
+            logger.info("Consultando lluvias Open-Meteo para %s...", zona["nombre"])
+            resp = sesion.get(OPEN_METEO_URL, params=params, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            payload = resp.json()
+            diario = payload.get("daily") or {}
+            fechas: List[str] = diario.get("time") or []
+            valores_raw: List[Any] = diario.get("precipitation_sum") or []
+
+            pasada_30d = 0.0
+            pasada_7d = 0.0
+            pronostico_7d = 0.0
+            pronostico_14d = 0.0
+            lluvia_hoy = 0.0
+            pronostico_diario_7d: List[Dict[str, Any]] = []
+
+            fecha_hoy_dt = date.fromisoformat(hoy_iso)
+            hace_7_dt = fecha_hoy_dt - timedelta(days=7)
+            en_7_dt = fecha_hoy_dt + timedelta(days=7)
+
+            for f_str, v_raw in zip(fechas, valores_raw):
+                mm = parsear_numero(v_raw) or 0.0
+                if mm < 0:
+                    mm = 0.0
+                try:
+                    f_dt = date.fromisoformat(f_str)
+                except ValueError:
+                    continue
+
+                if f_dt < fecha_hoy_dt:
+                    pasada_30d += mm
+                    if f_dt >= hace_7_dt:
+                        pasada_7d += mm
+                elif f_dt == fecha_hoy_dt:
+                    lluvia_hoy = mm
+                    pronostico_7d += mm
+                    pronostico_14d += mm
+                    pronostico_diario_7d.append(
+                        {"fecha": f_str, "dia": formatear_fecha_corta(f_str), "mm": round(mm, 1)}
+                    )
+                else:
+                    pronostico_14d += mm
+                    if f_dt < en_7_dt:
+                        pronostico_7d += mm
+                        pronostico_diario_7d.append(
+                            {
+                                "fecha": f_str,
+                                "dia": formatear_fecha_corta(f_str),
+                                "mm": round(mm, 1),
+                            }
+                        )
+
+            al_menos_una_ok = True
+            resultados.append(
+                {
+                    **zona,
+                    "disponible": True,
+                    "lluvia_hoy_mm": round(lluvia_hoy, 1),
+                    "pasada_7d_mm": round(pasada_7d, 1),
+                    "pasada_30d_mm": round(pasada_30d, 1),
+                    "pronostico_7d_mm": round(pronostico_7d, 1),
+                    "pronostico_14d_mm": round(pronostico_14d, 1),
+                    "total_44d_mm": round(pasada_30d + pronostico_14d, 1),
+                    "pronostico_diario_7d": pronostico_diario_7d[:7],
+                }
+            )
+        except Exception as exc:
+            logger.warning("Error consultando lluvias de %s (%s).", zona["nombre"], exc)
+            resultados.append(
+                {
+                    **zona,
+                    "disponible": False,
+                    "lluvia_hoy_mm": 0.0,
+                    "pasada_7d_mm": 0.0,
+                    "pasada_30d_mm": 0.0,
+                    "pronostico_7d_mm": 0.0,
+                    "pronostico_14d_mm": 0.0,
+                    "total_44d_mm": 0.0,
+                    "pronostico_diario_7d": [],
+                }
+            )
+
+    return resultados, al_menos_una_ok
+
+
+# ==============================================================================
+# 3. EXTRACCIÓN DEL CLIMA GLOBAL (EL NIÑO) - NOAA
+# ==============================================================================
+
+
+def _parsear_wksst9120(texto: str) -> Optional[Tuple[float, str]]:
+    """
+    Lee el archivo semanal `wksst9120.for` de la NOAA y extrae el último
+    valor de diferencia térmica del Pacífico central.
+    """
+    ultimo_valor: Optional[float] = None
+    ultima_fecha = ""
+    patron = re.compile(
+        r"^\s*(\d{2}[A-Za-z]{3}\d{4})\s+"
+        r"[-\d.]+\s+[-\d.]+\s+"  # Región 1+2
+        r"[-\d.]+\s+[-\d.]+\s+"  # Región 3
+        r"([-\d.]+)\s+([-\d.]+)"  # Región 3.4 (SST, diferencia)
+    )
+    for linea in texto.splitlines():
+        coinc = patron.match(linea)
+        if coinc:
+            val = parsear_numero(coinc.group(3))
+            if val is not None:
+                ultimo_valor = val
+                ultima_fecha = coinc.group(1)
+    if ultimo_valor is None:
+        return None
+    return ultimo_valor, ultima_fecha
+
+
+def _parsear_sstoi_indices(texto: str) -> Optional[Tuple[float, str]]:
+    """Lee el índice mensual `sstoi.indices` de la NOAA como respaldo."""
+    ultimo_valor: Optional[float] = None
+    ultima_fecha = ""
+    for linea in texto.splitlines():
+        partes = linea.split()
+        if len(partes) >= 10 and partes[0].isdigit() and partes[1].isdigit():
+            val = parsear_numero(partes[9])  # Columna ANOM de la región 3.4
+            if val is not None:
+                ultimo_valor = val
+                ultima_fecha = f"{partes[0]}-{int(partes[1]):02d}"
+    if ultimo_valor is None:
+        return None
+    return ultimo_valor, ultima_fecha
+
+
+def _parsear_oni_ascii(texto: str) -> Optional[Tuple[float, str]]:
+    """Lee el archivo `oni.ascii.txt` de la NOAA como segundo respaldo."""
+    ultimo_valor: Optional[float] = None
+    ultima_fecha = ""
+    for linea in texto.splitlines():
+        partes = linea.split()
+        if len(partes) >= 4 and partes[1].isdigit():
+            val = parsear_numero(partes[3])
+            if val is not None:
+                ultimo_valor = val
+                ultima_fecha = f"{partes[0]} {partes[1]}"
+    if ultimo_valor is None:
+        return None
+    return ultimo_valor, ultima_fecha
+
+
+def obtener_estado_el_nino(
+    sesion: requests.Session,
+    historico: List[Dict[str, str]],
+) -> Dict[str, Any]:
+    """
+    Obtiene el estado actual del océano Pacífico (El Niño / Neutro / La Niña)
+    y lo traduce a un termómetro visual (0 a 100%) y frases cotidianas.
+    """
+    valor: Optional[float] = None
+    periodo_fuente = ""
+    en_vivo = False
+
+    fuentes = [
+        (NOAA_WKSST_URL, _parsear_wksst9120, "NOAA semanal"),
+        (NOAA_SSTOI_URL, _parsear_sstoi_indices, "NOAA mensual"),
+        (NOAA_ONI_URL, _parsear_oni_ascii, "NOAA trimestral"),
+    ]
+
+    for url, parser, etiqueta in fuentes:
+        try:
+            logger.info("Consultando datos del océano en %s...", etiqueta)
+            resp = sesion.get(url, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            parsed = parser(resp.text)
+            if parsed is not None:
+                valor, periodo_fuente = parsed
+                en_vivo = True
+                break
+        except Exception as exc:
+            logger.warning("Falló %s (%s).", etiqueta, exc)
+
+    if valor is None:
+        valor = ultimo_valor_csv(historico, "nino_valor_c")
+        periodo_fuente = "último registro guardado"
+
+    if valor is None:
+        valor = 0.0
+        periodo_fuente = "sin datos recientes"
+
+    valor = round(float(valor), 2)
+
+    # Clasificación cotidiana (cero términos académicos)
+    if valor >= 1.5:
+        estado = "fuerte"
+        etiqueta = "El Niño Fuerte"
+        color = "#ef4444"
+        emoji = "🔴"
+        descripcion = (
+            "El océano Pacífico está mucho más caliente de lo normal. "
+            "En los próximos meses pueden darse lluvias más intensas y seguidas en la región."
+        )
+    elif valor >= 1.0:
+        estado = "moderado"
+        etiqueta = "El Niño Moderado"
+        color = "#f97316"
+        emoji = "🟠"
+        descripcion = (
+            "El calentamiento del océano está activo y suele favorecer "
+            "tormentas más frecuentes sobre el norte de Paraguay y Formosa."
+        )
+    elif valor >= 0.5:
+        estado = "debil"
+        etiqueta = "El Niño Débil"
+        color = "#f59e0b"
+        emoji = "🟡"
+        descripcion = (
+            "El océano está algo más tibio que lo habitual. Puede traer "
+            "algunos días extra de lluvia, aunque sin un empuje extremo por ahora."
+        )
+    elif valor <= -0.5:
+        estado = "calmado_frio"
+        etiqueta = "Calmado (más fresco)"
+        color = "#38bdf8"
+        emoji = "🔵"
+        descripcion = (
+            "El océano está más fresco de lo normal. En general eso frena "
+            "las lluvias muy seguidas y ayuda a que el río se mantenga bajo o estable."
+        )
+    else:
+        estado = "calmado"
+        etiqueta = "Calmado (Neutro)"
+        color = "#22c55e"
+        emoji = "🟢"
+        descripcion = (
+            "El océano está tranquilo. Por ahora el clima global no está "
+            "empujando tormentas extraordinarias hacia nuestra zona."
+        )
+
+    # Escala visual del termómetro: -2.0 °C -> 0%, 0.0 °C -> 44%, +2.5 °C -> 100%
+    porcentaje = int(round(((valor - (-2.0)) / (2.5 - (-2.0))) * 100))
+    porcentaje = max(0, min(100, porcentaje))
+
+    signo = "+" if valor > 0 else ""
+    diferencia_texto = f"{signo}{valor:.2f} °C".replace(".", ",")
+
+    return {
+        "valor_diferencia_c": valor,
+        "diferencia_texto": diferencia_texto,
+        "estado": estado,
+        "etiqueta": etiqueta,
+        "color": color,
+        "emoji": emoji,
+        "porcentaje_termometro": porcentaje,
+        "descripcion": descripcion,
+        "actualizado_referencia": periodo_fuente,
+        "en_vivo": en_vivo,
+        "escala_marcas": [
+            {"etiqueta": "Calmado", "porcentaje": 44},
+            {"etiqueta": "Débil", "porcentaje": 56},
+            {"etiqueta": "Moderado", "porcentaje": 67},
+            {"etiqueta": "Fuerte", "porcentaje": 82},
+        ],
+    }
+
+
+# ==============================================================================
+# 4. MODELO SIMPLE DE PROYECCIÓN A 7 DÍAS Y REDACCIÓN ESTILO THE WEATHER CHANNEL
+# ==============================================================================
+
+
+def clasificar_semaforo(altura_m: Optional[float]) -> Dict[str, str]:
+    """Devuelve color, emoji y etiqueta según los niveles oficiales de Formosa."""
+    if altura_m is None:
+        return {
+            "nivel": "sin_datos",
+            "etiqueta": "Sin lectura",
+            "color": "#94a3b8",
+            "emoji": "⚪",
+        }
+    if altura_m >= NIVEL_EVACUACION_M:
+        return {
+            "nivel": "evacuacion",
+            "etiqueta": "Evacuación",
+            "color": "#ef4444",
+            "emoji": "🔴",
+        }
+    if altura_m >= NIVEL_ALERTA_M:
+        return {
+            "nivel": "alerta",
+            "etiqueta": "Alerta",
+            "color": "#f97316",
+            "emoji": "🟠",
+        }
+    if altura_m >= NIVEL_ATENCION_M:
+        return {
+            "nivel": "atencion",
+            "etiqueta": "Atención",
+            "color": "#f59e0b",
+            "emoji": "🟡",
+        }
+    return {
+        "nivel": "normal",
+        "etiqueta": "Normal",
+        "color": "#22c55e",
+        "emoji": "🟢",
+    }
+
+
+def texto_distancia_nivel(altura_actual: Optional[float], umbral: float, nombre: str) -> str:
+    """Frase clara sobre cuánto falta o cuánto superó una marca."""
+    if altura_actual is None:
+        return f"Marca oficial de {nombre}: {formatear_m_es(umbral)}"
+    diff = round(umbral - altura_actual, 2)
+    if diff > 0:
+        return f"Faltan {formatear_m_es(diff)} para {nombre}"
+    if diff == 0:
+        return f"Está justo en el nivel de {nombre}"
+    return f"Superó {nombre} por {formatear_m_es(abs(diff))}"
+
+
+def calcular_ritmo_base_m_dia(
+    puertos: Dict[str, Dict[str, Any]],
+    historico: List[Dict[str, str]],
+) -> float:
+    """
+    Calcula el ritmo de subida o bajada diario (en m/día) combinando la
+    variación de hoy y los últimos 3 días registrados en el CSV.
+    """
+    var_hoy_cm = puertos["formosa"].get("variacion_cm")
+    ritmo_hoy = (var_hoy_cm / 100.0) if var_hoy_cm is not None else 0.0
+
+    recientes: List[Tuple[date, float]] = []
+    for fila in historico[-5:]:
+        f = fila.get("fecha", "")
+        alt = parsear_numero(fila.get("altura_formosa_m"))
+        if f and alt is not None:
+            try:
+                recientes.append((date.fromisoformat(f), alt))
+            except ValueError:
+                pass
+
+    if len(recientes) >= 2:
+        d0, a0 = recientes[0]
+        d1, a1 = recientes[-1]
+        dias = (d1 - d0).days
+        if dias > 0:
+            ritmo_hist = (a1 - a0) / dias
+            ritmo = (ritmo_hoy * 0.65) + (ritmo_hist * 0.35)
+        else:
+            ritmo = ritmo_hoy
+    else:
+        ritmo = ritmo_hoy
+
+    # Evitar valores extremos por errores puntuales de lectura
+    return max(-0.28, min(0.32, ritmo))
+
+
+def proyectar_proximos_7_dias(
+    fecha_hoy_iso: str,
+    puertos: Dict[str, Dict[str, Any]],
+    zonas_lluvia: List[Dict[str, Any]],
+    historico: List[Dict[str, str]],
+) -> List[Dict[str, Any]]:
+    """
+    Estima la altura diaria del río en Formosa para los próximos 7 días.
+    Combina: ritmo actual de Formosa + aviso previo de Pilcomayo + efecto
+    freno de Bermejo + lluvia local + lluvia reciente/esperada en Asunción.
+    """
+    altura_actual = puertos["formosa"].get("altura_m")
+    if altura_actual is None:
+        return []
+
+    ritmo_base = calcular_ritmo_base_m_dia(puertos, historico)
+
+    var_pilcomayo_cm = puertos["pilcomayo"].get("variacion_cm") or 0.0
+    var_bermejo_cm = puertos["bermejo"].get("variacion_cm") or 0.0
+    alt_bermejo = puertos["bermejo"].get("altura_m") or 0.0
+
+    mapa_zonas = {z["id"]: z for z in zonas_lluvia}
+    lluvia_formosa_diaria = (mapa_zonas.get("formosa") or {}).get(
+        "pronostico_diario_7d", []
+    )
+    lluvia_asuncion_7d = (mapa_zonas.get("asuncion") or {}).get("pasada_7d_mm", 0.0)
+    lluvia_asuncion_pron = (mapa_zonas.get("asuncion") or {}).get("pronostico_7d_mm", 0.0)
+
+    # Señal de Pilcomayo: avisa 2-3 días antes
+    empuje_pilcomayo = max(-0.08, min(0.14, (var_pilcomayo_cm / 100.0) * 0.45))
+
+    # Señal de Bermejo: si está alto (> 7 m) o creciendo, frena un poco la bajada
+    freno_bermejo = 0.0
+    if alt_bermejo >= 7.0 or var_bermejo_cm >= 8.0:
+        freno_bermejo = 0.02
+
+    # Señal de Asunción: el agua de lluvia tarda ~5 días en llegar a Formosa
+    empuje_asuncion = min(0.09, max(0.0, (lluvia_asuncion_7d - 20.0) / 800.0))
+    empuje_asuncion_pron = min(0.05, max(0.0, (lluvia_asuncion_pron - 30.0) / 900.0))
+
+    fecha_base = date.fromisoformat(fecha_hoy_iso)
+    nivel_proy = float(altura_actual)
+    proyeccion: List[Dict[str, Any]] = []
+
+    for dia in range(1, 8):
+        fecha_dia = (fecha_base + timedelta(days=dia)).isoformat()
+
+        # Atenuación gradual del ritmo inicial con el paso de los días
+        amortiguador = max(0.32, 1.0 - (dia - 1) * 0.11)
+        cambio = ritmo_base * amortiguador
+
+        # Impacto de Pilcomayo más fuerte entre el día 2 y el 5
+        if 2 <= dia <= 5:
+            cambio += empuje_pilcomayo * 0.65
+        elif dia == 1:
+            cambio += empuje_pilcomayo * 0.20
+
+        # Impacto de lluvia local en Formosa (si supera 10 mm)
+        if dia < len(lluvia_formosa_diaria):
+            mm_dia = float(lluvia_formosa_diaria[dia].get("mm", 0.0))
+            if mm_dia > 10.0:
+                cambio += min(0.05, (mm_dia - 10.0) / 700.0)
+
+        # Impacto del agua que baja desde Asunción (días 4 a 7)
+        if dia >= 4:
+            cambio += empuje_asuncion
+        if dia >= 6:
+            cambio += empuje_asuncion_pron
+
+        # Si está bajando pero Bermejo viene alto, la bajada se hace más lenta
+        if cambio < 0 and freno_bermejo > 0:
+            cambio += min(abs(cambio) * 0.4, freno_bermejo)
+
+        nivel_proy = max(0.20, min(12.50, nivel_proy + cambio))
+        proyeccion.append(
+            {
+                "fecha": fecha_dia,
+                "etiqueta_dia": formatear_fecha_corta(fecha_dia),
+                "etiqueta_fecha": formatear_fecha_larga(fecha_dia),
+                "altura_m": round(nivel_proy, 2),
+                "tipo": "proyeccion",
+            }
+        )
+
+    return proyeccion
+
+
+def evaluar_presion_lluvias(zonas_lluvia: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Calcula cuánta agua viene bajando río arriba (Baja, Moderada, Alta, Muy Alta)
+    y redacta una explicación sencilla de 2 líneas.
+    """
+    indice_ponderado = 0.0
+    peso_usado = 0.0
+    for z in zonas_lluvia:
+        if not z.get("disponible"):
+            continue
+        # Damos más peso al último mes + próximos 7 días (lo que define la próxima semana)
+        carga_zona = z["pasada_7d_mm"] * 1.2 + z["pronostico_7d_mm"] * 1.0 + z["pasada_30d_mm"] * 0.18
+        indice_ponderado += carga_zona * z["peso"]
+        peso_usado += z["peso"]
+
+    puntaje = (indice_ponderado / peso_usado) if peso_usado > 0 else 0.0
+
+    mapa = {z["id"]: z for z in zonas_lluvia}
+    asuncion_pron = (mapa.get("asuncion") or {}).get("pronostico_7d_mm", 0.0)
+    norte_py_7d = (mapa.get("norte_py") or {}).get("pasada_7d_mm", 0.0) + (
+        mapa.get("norte_py") or {}
+    ).get("pronostico_7d_mm", 0.0)
+    pantanal_30d = (mapa.get("pantanal") or {}).get("pasada_30d_mm", 0.0)
+
+    if puntaje >= 135:
+        nivel = "muy_alta"
+        etiqueta = "Muy Alta"
+        color = "#ef4444"
+        resumen = (
+            "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. "
+            "En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua."
+        )
+    elif puntaje >= 85:
+        nivel = "alta"
+        etiqueta = "Alta"
+        color = "#f97316"
+        resumen = (
+            "Están cayendo buenas lluvias en Paraguay y se esperan más tormentas en los próximos días. "
+            "Esa agua irá llegando de a poco hacia Formosa entre 5 y 15 días."
+        )
+    elif puntaje >= 45:
+        nivel = "moderada"
+        etiqueta = "Moderada"
+        color = "#f59e0b"
+        resumen = (
+            "Hay lluvias normales para la época en la parte alta del río. "
+            "Puede provocar subidas suaves pasajeras, sin señales de golpe de agua por ahora."
+        )
+    else:
+        nivel = "baja"
+        etiqueta = "Baja"
+        color = "#22c55e"
+        resumen = (
+            "Llovió poco tanto en Paraguay como en el Pantanal. "
+            "Con este panorama, el agua que viene bajando en las próximas semanas es escasa."
+        )
+
+    # Detalle extra si una zona puntual destaca
+    aviso_zona = ""
+    if asuncion_pron >= 50:
+        aviso_zona = "Se esperan lluvias fuertes cerca de Asunción (llegan en unos 5 días)."
+    elif norte_py_7d >= 70:
+        aviso_zona = "Lluvia importante en el norte de Paraguay (llega en unos 12 días)."
+    elif pantanal_30d >= 200:
+        aviso_zona = "El Pantanal acumuló bastante lluvia (su efecto tarda alrededor de un mes y medio)."
+
+    return {
+        "nivel": nivel,
+        "etiqueta": etiqueta,
+        "color": color,
+        "puntaje_visual": min(100, int(round((puntaje / 160.0) * 100))),
+        "explicacion": resumen,
+        "aviso_destacado": aviso_zona,
+    }
+
+
+def redactar_puertos_vecinos(puertos: Dict[str, Dict[str, Any]]) -> str:
+    """Explica Pilcomayo y Bermejo en lenguaje cotidiano."""
+    pil = puertos["pilcomayo"]
+    ber = puertos["bermejo"]
+
+    partes: List[str] = []
+
+    if pil["altura_m"] is not None:
+        v_pil = pil["variacion_cm"]
+        if v_pil is not None and v_pil >= 5:
+            partes.append(
+                f"Puerto Pilcomayo viene subiendo ({formatear_m_es(pil['altura_m'])}), "
+                "lo que suele adelantarnos más agua en 2 o 3 días."
+            )
+        elif v_pil is not None and v_pil <= -5:
+            partes.append(
+                f"Puerto Pilcomayo está bajando ({formatear_m_es(pil['altura_m'])}), "
+                "buena señal para los próximos días en Formosa."
+            )
+        else:
+            partes.append(
+                f"Puerto Pilcomayo se mantiene estable en {formatear_m_es(pil['altura_m'])}."
+            )
+
+    if ber["altura_m"] is not None:
+        if ber["altura_m"] >= 7.0:
+            partes.append(
+                f"Puerto Bermejo está alto ({formatear_m_es(ber['altura_m'])}), "
+                "y eso frena un poco el desagüe frente a Formosa."
+            )
+        elif (ber["variacion_cm"] or 0) >= 8:
+            partes.append(
+                f"Puerto Bermejo está subiendo ({formatear_m_es(ber['altura_m'])}), "
+                "algo que podría hacer más lenta la bajada del río."
+            )
+        else:
+            partes.append(
+                f"Puerto Bermejo ({formatear_m_es(ber['altura_m'])}) deja correr el agua con normalidad."
+            )
+
+    return " ".join(partes) if partes else "Todavía no hay lecturas recientes de los puertos vecinos."
+
+
+def redactar_frase_principal(
+    puertos: Dict[str, Dict[str, Any]],
+    zonas_lluvia: List[Dict[str, Any]],
+    proyeccion_7d: List[Dict[str, Any]],
+    semaforo: Dict[str, str],
+) -> Tuple[str, str]:
+    """
+    Genera el titular y la frase estilo pronóstico del tiempo para la tarjeta
+    superior de la pantalla.
+    """
+    formosa = puertos["formosa"]
+    altura = formosa["altura_m"]
+    var_cm = formosa["variacion_cm"]
+
+    if altura is None:
+        return (
+            "Esperando lectura del puerto",
+            "Por el momento no pudimos actualizar la altura oficial. "
+            "Mientras tanto, revisá las lluvias río arriba.",
+        )
+
+    # Descripción del movimiento actual
+    if var_cm is None:
+        movimiento = "El río se mantiene sin cambios recientes"
+        ritmo_corto = "Estable hoy"
+    elif var_cm >= 10:
+        movimiento = f"El río sube con fuerza hoy (+{int(round(var_cm))} cm)"
+        ritmo_corto = f"Subiendo +{int(round(var_cm))} cm"
+    elif var_cm >= 2:
+        movimiento = f"El río sube despacio hoy (+{int(round(var_cm))} cm)"
+        ritmo_corto = f"Sube despacio (+{int(round(var_cm))} cm)"
+    elif var_cm <= -10:
+        movimiento = f"El río baja a buen ritmo hoy ({int(round(var_cm))} cm)"
+        ritmo_corto = f"Bajando {int(round(var_cm))} cm"
+    elif var_cm <= -2:
+        movimiento = f"El río baja despacio hoy ({int(round(var_cm))} cm)"
+        ritmo_corto = f"Baja despacio ({int(round(var_cm))} cm)"
+    else:
+        movimiento = "El río está quieto hoy"
+        ritmo_corto = "Estable hoy"
+
+    # Señal corta de lo que viene en camino
+    mapa = {z["id"]: z for z in zonas_lluvia}
+    asuncion_lluvia = (mapa.get("asuncion") or {}).get("pasada_7d_mm", 0.0) + (
+        mapa.get("asuncion") or {}
+    ).get("pronostico_7d_mm", 0.0)
+    pil_var = puertos["pilcomayo"].get("variacion_cm") or 0.0
+
+    delta_7d = 0.0
+    if proyeccion_7d:
+        delta_7d = proyeccion_7d[-1]["altura_m"] - altura
+
+    if semaforo["nivel"] == "evacuacion":
+        segunda_parte = (
+            "Se superó la marca de evacuación; seguí siempre las indicaciones "
+            "oficiales de Defensa Civil."
+        )
+    elif semaforo["nivel"] == "alerta":
+        segunda_parte = (
+            "Estamos en nivel de alerta. Revisá el mapa de zonas bajas y seguí "
+            "atento la evolución de esta semana."
+        )
+    elif asuncion_lluvia >= 55:
+        segunda_parte = (
+            "pero llovió fuerte cerca de Asunción y esa agua llegará en unos 5 días."
+        )
+    elif pil_var >= 6:
+        segunda_parte = (
+            "y Puerto Pilcomayo ya viene subiendo, así que podría llegar más agua en 2 o 3 días."
+        )
+    elif delta_7d >= 0.25:
+        segunda_parte = (
+            "y durante la semana se espera que siga creciendo de a poco."
+        )
+    elif delta_7d <= -0.25:
+        segunda_parte = (
+            "y el pronóstico indica que continuaría bajando en los próximos días."
+        )
+    else:
+        segunda_parte = (
+            "y por ahora no se esperan cambios bruscos durante esta semana."
+        )
+
+    if segunda_parte.startswith(("pero ", "y ")):
+        frase = f"{movimiento}, {segunda_parte}"
+    else:
+        frase = f"{movimiento}. {segunda_parte}"
+
+    return ritmo_corto, frase
+
+
+# ==============================================================================
+# ORQUESTACIÓN PRINCIPAL
+# ==============================================================================
+
+
+def construir_dashboard() -> Dict[str, Any]:
+    """Ejecuta toda la recolección, actualiza el CSV y arma el JSON final."""
+    ahora = datetime.now(AR_TZ)
+    fecha_hoy = ahora.date().isoformat()
+    hora_texto = ahora.strftime("%H:%M")
+
+    sesion = crear_sesion_http()
+    historico = cargar_historico_csv()
+
+    # 1. Puertos de Prefectura (Micro + Vecinos)
+    puertos, estado_pna = obtener_alturas_pna(sesion, historico, fecha_hoy)
+
+    # 2. Lluvias en 4 zonas (Meso)
+    zonas_lluvia, lluvias_ok = obtener_lluvias_cuenca(sesion)
+
+    # 3. Estado global del océano (Macro)
+    el_nino = obtener_estado_el_nino(sesion, historico)
+
+    # Actualizar CSV histórico sin duplicar la fecha de hoy
+    mapa_lluvias = {z["id"]: z for z in zonas_lluvia}
+    nueva_fila = {
+        "fecha": fecha_hoy,
+        "altura_formosa_m": (
+            f"{puertos['formosa']['altura_m']:.2f}"
+            if puertos["formosa"]["altura_m"] is not None
+            else ""
+        ),
+        "variacion_formosa_cm": (
+            f"{puertos['formosa']['variacion_cm']:.1f}"
+            if puertos["formosa"]["variacion_cm"] is not None
+            else ""
+        ),
+        "altura_pilcomayo_m": (
+            f"{puertos['pilcomayo']['altura_m']:.2f}"
+            if puertos["pilcomayo"]["altura_m"] is not None
+            else ""
+        ),
+        "variacion_pilcomayo_cm": (
+            f"{puertos['pilcomayo']['variacion_cm']:.1f}"
+            if puertos["pilcomayo"]["variacion_cm"] is not None
+            else ""
+        ),
+        "altura_bermejo_m": (
+            f"{puertos['bermejo']['altura_m']:.2f}"
+            if puertos["bermejo"]["altura_m"] is not None
+            else ""
+        ),
+        "variacion_bermejo_cm": (
+            f"{puertos['bermejo']['variacion_cm']:.1f}"
+            if puertos["bermejo"]["variacion_cm"] is not None
+            else ""
+        ),
+        "lluvia_formosa_mm": f"{(mapa_lluvias.get('formosa') or {}).get('lluvia_hoy_mm', 0.0):.1f}",
+        "lluvia_asuncion_mm": f"{(mapa_lluvias.get('asuncion') or {}).get('lluvia_hoy_mm', 0.0):.1f}",
+        "lluvia_norte_py_mm": f"{(mapa_lluvias.get('norte_py') or {}).get('lluvia_hoy_mm', 0.0):.1f}",
+        "lluvia_pantanal_mm": f"{(mapa_lluvias.get('pantanal') or {}).get('lluvia_hoy_mm', 0.0):.1f}",
+        "nino_valor_c": f"{el_nino['valor_diferencia_c']:.2f}",
+        "estado_pna": estado_pna,
+    }
+
+    historico_sin_hoy = [f for f in historico if f.get("fecha") != fecha_hoy]
+    historico_actualizado = historico_sin_hoy + [nueva_fila]
+    guardar_historico_csv(historico_actualizado)
+
+    # Historial reciente (últimos 14 días reales registrados) para graficar
+    serie_historica: List[Dict[str, Any]] = []
+    for fila in historico_actualizado[-14:]:
+        alt = parsear_numero(fila.get("altura_formosa_m"))
+        f_iso = fila.get("fecha", "")
+        if alt is not None and f_iso:
+            serie_historica.append(
+                {
+                    "fecha": f_iso,
+                    "etiqueta_dia": (
+                        "Hoy" if f_iso == fecha_hoy else formatear_fecha_corta(f_iso)
+                    ),
+                    "etiqueta_fecha": formatear_fecha_larga(f_iso),
+                    "altura_m": round(alt, 2),
+                    "tipo": "real",
+                }
+            )
+
+    # Proyección a 7 días y explicaciones cotidianas
+    proyeccion_7d = proyectar_proximos_7_dias(
+        fecha_hoy, puertos, zonas_lluvia, historico_actualizado
+    )
+    altura_formosa = puertos["formosa"]["altura_m"]
+    semaforo = clasificar_semaforo(altura_formosa)
+    ritmo_corto, frase_pronostico = redactar_frase_principal(
+        puertos, zonas_lluvia, proyeccion_7d, semaforo
+    )
+    presion_lluvias = evaluar_presion_lluvias(zonas_lluvia)
+    frase_vecinos = redactar_puertos_vecinos(puertos)
+
+    # Promedio y pico esperado para los próximos 7 días (útil en tarjetas)
+    alturas_proy = [p["altura_m"] for p in proyeccion_7d]
+    pico_7d_m = max(alturas_proy) if alturas_proy else altura_formosa
+    tendencia_7d_texto = "Estable esta semana"
+    if altura_formosa is not None and alturas_proy:
+        diff_sem = round(alturas_proy[-1] - altura_formosa, 2)
+        if diff_sem >= 0.15:
+            tendencia_7d_texto = f"Podría subir unos {int(round(diff_sem * 100))} cm en 7 días"
+        elif diff_sem <= -0.15:
+            tendencia_7d_texto = f"Podría bajar unos {int(round(abs(diff_sem) * 100))} cm en 7 días"
+
+    # Serie unificada lista para dibujar la línea continua en Chart.js
+    serie_grafico_semana = serie_historica[-7:] + proyeccion_7d
+
+    # Resumen compacto de lluvias para gráfico de barras
+    grafico_barras_lluvias = [
+        {
+            "id": z["id"],
+            "zona": z["nombre"],
+            "zona_corta": z["nombre_corto"],
+            "etiqueta_llegada": z["etiqueta_llegada"],
+            "etiqueta_corta": z["etiqueta_corta"],
+            "dias_llegada": z["dias_llegada"],
+            "llovio_30d_mm": z["pasada_30d_mm"],
+            "llovio_7d_mm": z["pasada_7d_mm"],
+            "llovera_14d_mm": z["pronostico_14d_mm"],
+            "llovera_7d_mm": z["pronostico_7d_mm"],
+            "total_mm": z["total_44d_mm"],
+            "disponible": z["disponible"],
+        }
+        for z in zonas_lluvia
+    ]
+
+    # Armado del JSON final orientado 100% al usuario final (sin jerga técnica)
+    dashboard: Dict[str, Any] = {
+        "meta": {
+            "app": "Monitor Río Paraguay - Formosa",
+            "actualizado_iso": ahora.isoformat(),
+            "actualizado_texto": f"Actualizado hoy {formatear_fecha_larga(fecha_hoy)} a las {hora_texto} hs",
+            "fecha_hoy": fecha_hoy,
+            "estado_fuentes": {
+                "prefectura": estado_pna,
+                "lluvias_ok": lluvias_ok,
+                "oceano_en_vivo": el_nino["en_vivo"],
+            },
+            "enlace_mapa_inundaciones": GOOGLE_FLOOD_HUB_URL,
+        },
+        "resumen_principal": {
+            "ciudad": "Puerto Formosa",
+            "rio": "Río Paraguay",
+            "altura_actual_m": altura_formosa,
+            "altura_actual_texto": formatear_m_es(altura_formosa),
+            "variacion_diaria_cm": puertos["formosa"]["variacion_cm"],
+            "variacion_texto": ritmo_corto,
+            "tendencia_hoy": puertos["formosa"]["tendencia"],
+            "estado_nivel": semaforo["nivel"],
+            "estado_etiqueta": semaforo["etiqueta"],
+            "estado_color": semaforo["color"],
+            "estado_emoji": semaforo["emoji"],
+            "frase_pronostico": frase_pronostico,
+            "tendencia_7d_texto": tendencia_7d_texto,
+            "pico_estimado_7d_m": redondear_seguro(pico_7d_m, 2),
+            "umbrales": {
+                "atencion_m": NIVEL_ATENCION_M,
+                "alerta_m": NIVEL_ALERTA_M,
+                "evacuacion_m": NIVEL_EVACUACION_M,
+                "distancia_alerta_m": (
+                    redondear_seguro(NIVEL_ALERTA_M - altura_formosa, 2)
+                    if altura_formosa is not None
+                    else None
+                ),
+                "distancia_evacuacion_m": (
+                    redondear_seguro(NIVEL_EVACUACION_M - altura_formosa, 2)
+                    if altura_formosa is not None
+                    else None
+                ),
+                "texto_alerta": texto_distancia_nivel(
+                    altura_formosa, NIVEL_ALERTA_M, "Alerta"
+                ),
+                "texto_evacuacion": texto_distancia_nivel(
+                    altura_formosa, NIVEL_EVACUACION_M, "Evacuación"
+                ),
+            },
+        },
+        "escala_micro_formosa": {
+            "titulo": "¿Cómo viene el río esta semana en Formosa?",
+            "subtitulo": "Altura de los últimos días y estimación para los próximos 7 días",
+            "historial_dias": serie_historica,
+            "proyeccion_7d": proyeccion_7d,
+            "serie_combinada": serie_grafico_semana,
+            "nota": (
+                "La estimación toma el ritmo actual de Formosa, el movimiento en "
+                "Puerto Pilcomayo y las lluvias previstas en la zona."
+            ),
+            "lluvia_hoy_formosa_mm": (mapa_lluvias.get("formosa") or {}).get(
+                "lluvia_hoy_mm", 0.0
+            ),
+            "lluvia_proxima_semana_formosa_mm": (mapa_lluvias.get("formosa") or {}).get(
+                "pronostico_7d_mm", 0.0
+            ),
+        },
+        "escala_meso_cuenca": {
+            "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
+            "subtitulo": "El agua que cae lejos tarda días o semanas en llegar a Formosa",
+            "presion_lluvias": presion_lluvias,
+            "zonas_lluvia": grafico_barras_lluvias,
+            "puertos_vecinos": {
+                "pilcomayo": puertos["pilcomayo"],
+                "bermejo": puertos["bermejo"],
+                "explicacion": frase_vecinos,
+            },
+        },
+        "escala_macro_clima": {
+            "titulo": "¿Cómo está el clima global en los próximos meses?",
+            "subtitulo": "El calentamiento del océano Pacífico influye en las lluvias de nuestra región",
+            "el_nino": el_nino,
+        },
+    }
+
+    return dashboard
+
+
+def main() -> int:
+    try:
+        datos = construir_dashboard()
+        contenido_json = json.dumps(
+            datos,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        escribir_texto_atomico(JSON_PATH, contenido_json)
+        resumen = datos["resumen_principal"]
+        logger.info(
+            "Listo: %s | Formosa: %s (%s) | Presión lluvias: %s | El Niño: %s",
+            JSON_PATH.name,
+            resumen["altura_actual_texto"],
+            resumen["estado_etiqueta"],
+            datos["escala_meso_cuenca"]["presion_lluvias"]["etiqueta"],
+            datos["escala_macro_clima"]["el_nino"]["etiqueta"],
+        )
+        return 0
+    except Exception as exc:
+        logger.exception("Error inesperado al generar el tablero: %s", exc)
+        # Si ya existe un JSON previo válido, no rompemos el flujo automático
+        if JSON_PATH.exists():
+            logger.warning("Se conserva el archivo %s anterior.", JSON_PATH.name)
+            return 0
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
