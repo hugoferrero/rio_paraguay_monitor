@@ -1304,7 +1304,6 @@
 
         <div class="rain-local-line tabular">
           <span id="formosaRainToday">Lluvia hoy en Formosa: —</span>
-          <span aria-hidden="true">·</span>
           <span id="formosaRainWeek">Próximos 7 días: —</span>
         </div>
       </section>
@@ -2504,10 +2503,11 @@
               ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
               var textWidth = ctx.measureText(line.label).width;
               var labelX = area.right - textWidth - 6;
-              var labelY = y - 6;
-              if (labelY < area.top + 11) labelY = y + 13;
+              var labelY = line.position === "below" ? y + 14 : y - 6;
+              if (labelY < area.top + 11) labelY = y + 14;
+              if (labelY > area.bottom - 4) labelY = y - 6;
 
-              ctx.fillStyle = "rgba(11, 19, 43, 0.78)";
+              ctx.fillStyle = "rgba(11, 19, 43, 0.9)";
               ctx.fillRect(labelX - 4, labelY - 10, textWidth + 8, 13);
               ctx.fillStyle = line.color;
               ctx.fillText(line.label, labelX, labelY);
@@ -2552,6 +2552,22 @@
 
           canvas.style.display = "block";
           empty.classList.remove("visible");
+
+          var noteEl = el("microNote");
+          if (noteEl) {
+            if (state.microMode === "historial" && points.length < 3) {
+              noteEl.textContent =
+                "Recién hay " +
+                points.length +
+                (points.length === 1 ? " día guardado" : " días guardados") +
+                " en tu teléfono. Cada día que abras la app se suma un nuevo punto hasta completar 14 días reales.";
+            } else {
+              noteEl.textContent = safeText(
+                micro && micro.nota,
+                "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona."
+              );
+            }
+          }
 
           var labels = points.map(function (p) {
             return p.etiqueta_dia || p.etiqueta_fecha || p.fecha;
@@ -2673,11 +2689,13 @@
                       value: alertaM,
                       color: "#f97316",
                       label: "Alerta " + formatMeters(alertaM) + " m",
+                      position: "below",
                     },
                     {
                       value: evacM,
                       color: "#ef4444",
                       label: "Evacuación " + formatMeters(evacM) + " m",
+                      position: "above",
                     },
                   ],
                 },
