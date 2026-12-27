@@ -67,8 +67,10 @@ NIVEL_EVACUACION_M = 8.30
 
 GOOGLE_FLOOD_HUB_URL = "https://sites.research.google/floods/"
 
+INA_SERIES_URL = "https://alerta.ina.gob.ar/pub/datos/series"
 INA_DATOS_URL = "https://alerta.ina.gob.ar/pub/datos/datos"
 INA_VAR_ALTURA = 2
+INA_RED_PREFECTURA = 10
 INA_SITIOS = {
     "formosa": 57,
     "pilcomayo": 55,
@@ -80,8 +82,6 @@ PNA_URLS = [
     "https://contenidosweb.prefecturanaval.gob.ar/alturas/mapa.php",
     "https://www.prefecturanaval.gob.ar/alturas/",
 ]
-
-RIOMETRICS_URL = "https://riometrics.info/api/prefectura/stations"
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
@@ -560,9 +560,12 @@ def _parsear_serie_ina(payload: Any) -> Dict[str, float]:
     elif isinstance(payload, dict):
         registros = (
             payload.get("data")
+            or payload.get("datos")
             or payload.get("observaciones")
             or payload.get("results")
             or payload.get("registros")
+            or payload.get("rows")
+            or payload.get("values")
             or []
         )
     else:
@@ -607,6 +610,125 @@ def _parsear_serie_ina(payload: Any) -> Dict[str, float]:
     return {k: v[1] for k, v in sorted(por_fecha.items())}
 
 
+def _extraer_series_id_ina(payload: Any) -> List[int]:
+    """
+    Extrae y ordena los `seriesId` de altura hidrométrica (varId=2) desde
+    `/pub/datos/series`, priorizando la red de escalas de Prefectura (redId=10).
+    """
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        items = (
+            payload.get("data")
+            or payload.get("series")
+            or payload.get("results")
+            or payload.get("rows")
+            or []
+        )
+    else:
+        return []
+
+    if not isinstance(items, list):
+        return []
+
+    candidatos: List[Tuple[int, int]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sid_raw = (
+            item.get("seriesId")
+            or item.get("series_id")
+            or item.get("id")
+        )
+        sid = parsear_numero(sid_raw)
+        if sid is None or sid <= 0:
+            continue
+
+        var_id_raw = item.get("varId") if item.get("varId") is not None else item.get("var_id")
+        var_id = parsear_numero(var_id_raw)
+        var_txt = normalizar_texto(
+            str(item.get("var_name") or item.get("variable") or item.get("nombre") or item.get("descripcion") or "")
+        )
+        if var_id is not None and int(var_id) != INA_VAR_ALTURA:
+            continue
+        if var_id is None and var_txt and "ALTURA" not in var_txt and "NIVEL" not in var_txt:
+            continue
+
+        red_id_raw = item.get("redId") if item.get("redId") is not None else item.get("red_id")
+        red_id = parsear_numero(red_id_raw)
+        meta_txt = normalizar_texto(
+            str(
+                item.get("red_name")
+                or item.get("tabla")
+                or item.get("fuente")
+                or item.get("procedimiento")
+                or item.get("proc_name")
+                or ""
+            )
+        )
+        prioridad = 0
+        if red_id is not None and int(red_id) == INA_RED_PREFECTURA:
+            prioridad = 3
+        elif "PREFE" in meta_txt or "ALTURAS_PREFE" in meta_txt:
+            prioridad = 2
+        elif "SIMUL" in meta_txt or "PRONO" in meta_txt:
+            prioridad = -1
+        else:
+            prioridad = 1
+
+        candidatos.append((prioridad, int(sid)))
+
+    candidatos.sort(key=lambda x: (-x[0], x[1]))
+    vistos: List[int] = []
+    for _, sid in candidatos:
+        if sid not in vistos:
+            vistos.append(sid)
+    return vistos
+
+
+def _resumen_json_ina(payload: Any) -> str:
+    """Resumen breve y seguro de una respuesta JSON del INA para diagnóstico."""
+    try:
+        if isinstance(payload, dict):
+            resumen = {
+                "keys": list(payload.keys())[:8],
+                "status": payload.get("status"),
+                "title": payload.get("title"),
+                "mensaje": payload.get("mensaje") or payload.get("message"),
+            }
+            if isinstance(payload.get("data"), list):
+                resumen["data_len"] = len(payload["data"])
+            return json.dumps(resumen, ensure_ascii=False)[:220]
+        return repr(payload)[:220]
+    except Exception:
+        return "sin detalle"
+
+
+def _descubrir_series_ina(sesion: requests.Session, clave: str, site_code: int) -> List[int]:
+    """Consulta `/pub/datos/series` para obtener los `seriesId` vigentes del puerto."""
+    params = {"siteCode": site_code, "format": "json"}
+    try:
+        resp = sesion.get(INA_SERIES_URL, params=params, timeout=GOB_TIMEOUT)
+        resp.raise_for_status()
+        payload = resp.json()
+        sids = _extraer_series_id_ina(payload)
+        if sids:
+            logger.info("INA series de altura para %s (siteCode=%s): %s", clave, site_code, sids[:5])
+        else:
+            logger.warning(
+                "INA /series sin seriesId de altura para %s (siteCode=%s) | %s",
+                clave,
+                site_code,
+                _resumen_json_ina(payload),
+            )
+        return sids
+    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        raise
+    except Exception as exc:
+        logger.warning("No se pudo listar series INA para %s (%s).", clave, exc)
+        return []
+
+
 def obtener_series_ina(
     sesion: requests.Session,
     fecha_hoy: str,
@@ -614,7 +736,8 @@ def obtener_series_ina(
     """
     Consulta la API pública del Instituto Nacional del Agua (INA - SIyAH),
     que sincroniza las escalas oficiales de Prefectura Naval Argentina.
-    Devuelve el último dato por puerto y el historial reciente (últimos 20 días).
+    Descubre automáticamente el `seriesId` de cada puerto y devuelve el último
+    dato más el historial reciente (últimos 20 días).
     """
     hoy_dt = date.fromisoformat(fecha_hoy)
     inicio_iso = (hoy_dt - timedelta(days=20)).isoformat()
@@ -624,20 +747,69 @@ def obtener_series_ina(
     historial_por_fecha: Dict[str, Dict[str, float]] = {}
 
     for clave, site_code in INA_SITIOS.items():
-        params = {
-            "siteCode": site_code,
-            "varId": INA_VAR_ALTURA,
-            "timeStart": inicio_iso,
-            "timeEnd": fin_iso,
-            "format": "json",
-        }
         try:
             logger.info("Consultando API oficial INA (%s, siteCode=%s)...", clave, site_code)
-            resp = sesion.get(INA_DATOS_URL, params=params, timeout=GOB_TIMEOUT)
-            resp.raise_for_status()
-            serie = _parsear_serie_ina(resp.json())
+            series_ids = _descubrir_series_ina(sesion, clave, site_code)
+
+            consultas: List[Tuple[str, Dict[str, Any]]] = [
+                (
+                    f"seriesId={sid}",
+                    {
+                        "seriesId": sid,
+                        "timeStart": inicio_iso,
+                        "timeEnd": fin_iso,
+                        "format": "json",
+                    },
+                )
+                for sid in series_ids[:4]
+            ]
+            # Respaldos directos por si /series no devuelve coincidencias
+            consultas.append(
+                (
+                    f"siteCode={site_code}&redId={INA_RED_PREFECTURA}",
+                    {
+                        "siteCode": site_code,
+                        "varId": INA_VAR_ALTURA,
+                        "redId": INA_RED_PREFECTURA,
+                        "timeStart": inicio_iso,
+                        "timeEnd": fin_iso,
+                        "format": "json",
+                    },
+                )
+            )
+            consultas.append(
+                (
+                    f"siteCode={site_code}&varId={INA_VAR_ALTURA}",
+                    {
+                        "siteCode": site_code,
+                        "varId": INA_VAR_ALTURA,
+                        "timeStart": inicio_iso,
+                        "timeEnd": fin_iso,
+                        "format": "json",
+                    },
+                )
+            )
+
+            serie: Dict[str, float] = {}
+            ultimo_resumen = ""
+            etiqueta_ok = ""
+            for etiqueta_q, params in consultas:
+                resp = sesion.get(INA_DATOS_URL, params=params, timeout=GOB_TIMEOUT)
+                resp.raise_for_status()
+                payload = resp.json()
+                serie = _parsear_serie_ina(payload)
+                if serie:
+                    etiqueta_ok = etiqueta_q
+                    break
+                ultimo_resumen = f"{etiqueta_q} -> {_resumen_json_ina(payload)}"
+
             if not serie:
-                logger.warning("INA respondió vacío para %s (siteCode=%s).", clave, site_code)
+                logger.warning(
+                    "INA respondió vacío para %s (siteCode=%s) | último intento: %s",
+                    clave,
+                    site_code,
+                    ultimo_resumen,
+                )
                 continue
 
             fechas_ord = sorted(serie.keys())
@@ -667,8 +839,9 @@ def obtener_series_ina(
             for f_iso, alt in serie.items():
                 historial_por_fecha.setdefault(f_iso, {})[clave] = alt
             logger.info(
-                "INA OK %s: %.2f m (%s, %d días).",
+                "INA OK %s (%s): %.2f m (%s, %d días).",
                 clave,
+                etiqueta_ok,
                 altura_m,
                 ultima_fecha,
                 len(serie),
@@ -681,88 +854,6 @@ def obtener_series_ina(
 
     return encontrados, historial_por_fecha
 
-
-def obtener_alturas_riometrics(sesion: requests.Session) -> Dict[str, Dict[str, Any]]:
-    """
-    Espejo comunitario abierto en JSON de las estaciones de Prefectura Naval
-    Argentina (útil cuando los servidores .gob.ar bloquean o demoran desde la nube).
-    """
-    encontrados: Dict[str, Dict[str, Any]] = {}
-    try:
-        logger.info("Consultando espejo JSON Riometrics: %s", RIOMETRICS_URL)
-        resp = sesion.get(RIOMETRICS_URL, timeout=GOB_TIMEOUT)
-        resp.raise_for_status()
-        payload = resp.json()
-        lista = (
-            payload
-            if isinstance(payload, list)
-            else payload.get("stations")
-            or payload.get("data")
-            or payload.get("results")
-            or []
-        )
-        if not isinstance(lista, list):
-            return encontrados
-
-        objetivos = {
-            "formosa": r"\bFORMOSA\b",
-            "pilcomayo": r"\bPILCOMAYO\b",
-            "bermejo": r"\bBERMEJO\b",
-        }
-        for est in lista:
-            if not isinstance(est, dict):
-                continue
-            nombre_norm = normalizar_texto(
-                str(est.get("nombre") or est.get("name") or est.get("station") or est.get("puerto") or "")
-            )
-            rio_norm = normalizar_texto(str(est.get("rio") or est.get("river") or ""))
-            for clave, patron in objetivos.items():
-                if clave in encontrados:
-                    continue
-                if not re.search(patron, nombre_norm):
-                    continue
-                if rio_norm and "PARAGUAY" not in rio_norm and clave != "formosa":
-                    continue
-                alt = parsear_numero(
-                    est.get("altura")
-                    if est.get("altura") is not None
-                    else est.get("height")
-                    if est.get("height") is not None
-                    else est.get("level")
-                    if est.get("level") is not None
-                    else est.get("value")
-                )
-                if alt is None or not (-2.0 <= alt <= 16.0):
-                    continue
-                var_raw = parsear_numero(
-                    est.get("variacion")
-                    if est.get("variacion") is not None
-                    else est.get("variation")
-                )
-                # Si la variación viene en metros (< 5), pasarla a centímetros
-                var_cm = None
-                if var_raw is not None:
-                    var_cm = round(var_raw * 100.0, 1) if abs(var_raw) < 5.0 else round(var_raw, 1)
-                tend_norm = normalizar_texto(str(est.get("tendencia") or est.get("trend") or est.get("estado") or ""))
-                tend_txt = ""
-                if "CREC" in tend_norm or "SUB" in tend_norm:
-                    tend_txt = "sube"
-                elif "BAJ" in tend_norm:
-                    tend_txt = "baja"
-                elif "ESTAC" in tend_norm:
-                    tend_txt = "estacionado"
-                encontrados[clave] = {
-                    "altura_m": round(alt, 2),
-                    "variacion_cm": var_cm,
-                    "tendencia_txt": tend_txt,
-                    "fuente": "Riometrics",
-                }
-                logger.info("Riometrics OK %s: %.2f m.", clave, alt)
-    except Exception as exc:
-        logger.warning("No se pudo obtener datos de Riometrics (%s).", exc)
-    return encontrados
-
-
 def obtener_alturas_pna(
     sesion: requests.Session,
     historico: List[Dict[str, str]],
@@ -770,74 +861,61 @@ def obtener_alturas_pna(
 ) -> Tuple[Dict[str, Dict[str, Any]], str, Dict[str, Dict[str, float]]]:
     """
     Obtiene las alturas oficiales combinando:
-    1) Scraping directo de https://contenidosweb.prefecturanaval.gob.ar/alturas/
-       (y respaldos de Prefectura Naval Argentina).
-    2) Espejo abierto JSON Riometrics (Prefectura Naval) si falta algún puerto.
-    3) API abierta del INA (SIyAH) si falta algún puerto o para completar
-       el historial reciente de hasta 20 días.
-    4) Último registro válido guardado en el CSV local.
+    1) API abierta del INA (SIyAH), que replica escalas de Prefectura con
+       historial reciente y responde rápido desde la nube.
+    2) Scraping directo de https://contenidosweb.prefecturanaval.gob.ar/alturas/
+       (y respaldos de Prefectura Naval Argentina) si falta algún puerto.
+    3) Último registro válido guardado en el CSV local.
     """
-    encontrados: Dict[str, Dict[str, Any]] = {}
-    historial_ina: Dict[str, Dict[str, float]] = {}
     estado_fuente = "en_vivo"
 
-    pna_headers = {
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "es-AR,es;q=0.9,en;q=0.7",
-        "Referer": "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
-        "Upgrade-Insecure-Requests": "1",
-        "Cache-Control": "no-cache",
-    }
+    # Paso 1: API oficial del INA (SIyAH) con autodescubrimiento de seriesId
+    encontrados, historial_ina = obtener_series_ina(sesion, fecha_hoy)
 
-    # Paso 1: Scraping directo de Prefectura Naval Argentina
-    hosts_caidos = set()
-    for url in PNA_URLS:
-        host = url.split("/")[2] if "//" in url else url
-        if host in hosts_caidos:
-            continue
-        try:
-            logger.info("Consultando Prefectura Naval (scraping): %s", url)
-            resp = sesion.get(url, headers=pna_headers, timeout=GOB_TIMEOUT)
-            logger.info(
-                "Prefectura respondió HTTP %s (%d bytes) desde %s",
-                resp.status_code,
-                len(resp.text),
-                url,
-            )
-            resp.raise_for_status()
-            resp.encoding = resp.apparent_encoding or "utf-8"
-            parcial = _parsear_tabla_pna(resp.text)
-            if parcial:
-                logger.info("Prefectura HTML OK (%s): %s", url, list(parcial.keys()))
-            else:
-                logger.warning(
-                    "Prefectura HTML sin coincidencias (%s, %d bytes).",
-                    url,
-                    len(resp.text),
-                )
-            for k, v in parcial.items():
-                encontrados.setdefault(k, v)
-            if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
-                break
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
-            logger.warning("Host %s no responde (%s). Se omite.", host, exc)
-            hosts_caidos.add(host)
-        except Exception as exc:
-            logger.warning("No se pudo obtener %s (%s).", url, exc)
-
-    # Paso 2: Si falta algún puerto, probar espejo JSON abierto Riometrics
+    # Paso 2: Si falta algún puerto, probar scraping directo de Prefectura Naval
     puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
     if puertos_faltantes:
-        espejo = obtener_alturas_riometrics(sesion)
-        for k, v in espejo.items():
-            encontrados.setdefault(k, v)
-
-    # Paso 3: Si falta algún puerto o tenemos pocos días en el CSV, consultar INA (SIyAH)
-    puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
-    if puertos_faltantes or len(historico) < 5:
-        ina_datos, historial_ina = obtener_series_ina(sesion, fecha_hoy)
-        for k, v in ina_datos.items():
-            encontrados.setdefault(k, v)
+        pna_headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "es-AR,es;q=0.9,en;q=0.7",
+            "Referer": "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
+            "Upgrade-Insecure-Requests": "1",
+            "Cache-Control": "no-cache",
+        }
+        hosts_caidos = set()
+        for url in PNA_URLS:
+            host = url.split("/")[2] if "//" in url else url
+            if host in hosts_caidos:
+                continue
+            try:
+                logger.info("Consultando Prefectura Naval (scraping): %s", url)
+                resp = sesion.get(url, headers=pna_headers, timeout=GOB_TIMEOUT)
+                logger.info(
+                    "Prefectura respondió HTTP %s (%d bytes) desde %s",
+                    resp.status_code,
+                    len(resp.text),
+                    url,
+                )
+                resp.raise_for_status()
+                resp.encoding = resp.apparent_encoding or "utf-8"
+                parcial = _parsear_tabla_pna(resp.text)
+                if parcial:
+                    logger.info("Prefectura HTML OK (%s): %s", url, list(parcial.keys()))
+                else:
+                    logger.warning(
+                        "Prefectura HTML sin coincidencias (%s, %d bytes).",
+                        url,
+                        len(resp.text),
+                    )
+                for k, v in parcial.items():
+                    encontrados.setdefault(k, v)
+                if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
+                    break
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                logger.warning("Host %s no responde (%s). Se omite.", host, exc)
+                hosts_caidos.add(host)
+            except Exception as exc:
+                logger.warning("No se pudo obtener %s (%s).", url, exc)
 
     if not encontrados:
         estado_fuente = "ultimo_registro_guardado"
