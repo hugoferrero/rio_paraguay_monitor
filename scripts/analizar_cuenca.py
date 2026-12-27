@@ -67,8 +67,17 @@ NIVEL_EVACUACION_M = 8.30
 
 GOOGLE_FLOOD_HUB_URL = "https://sites.research.google/floods/"
 
+INA_DATOS_URL = "https://alerta.ina.gob.ar/pub/datos/datos"
+INA_VAR_ALTURA = 2
+INA_SITIOS = {
+    "formosa": 57,
+    "pilcomayo": 55,
+    "bermejo": 58,
+}
+
 PNA_URLS = [
     "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
+    "https://contenidosweb.prefecturanaval.gob.ar/alturas/mapa.php",
     "https://www.prefecturanaval.gob.ar/alturas/",
 ]
 
@@ -466,31 +475,165 @@ def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
     return puertos_encontrados
 
 
+def _parsear_serie_ina(payload: Any) -> Dict[str, float]:
+    """
+    Convierte la respuesta JSON de la API abierta del INA (SIyAH) en un
+    diccionario {YYYY-MM-DD: altura_m}, conservando la última lectura del día.
+    """
+    if isinstance(payload, list):
+        registros = payload
+    elif isinstance(payload, dict):
+        registros = (
+            payload.get("data")
+            or payload.get("observaciones")
+            or payload.get("results")
+            or payload.get("registros")
+            or []
+        )
+    else:
+        return {}
+
+    if not isinstance(registros, list):
+        return {}
+
+    por_fecha: Dict[str, Tuple[str, float]] = {}
+    for item in registros:
+        if not isinstance(item, dict):
+            continue
+        ts_raw = (
+            item.get("timestart")
+            or item.get("time")
+            or item.get("fecha")
+            or item.get("timeend")
+            or item.get("date")
+            or ""
+        )
+        val_raw = (
+            item.get("valor")
+            if item.get("valor") is not None
+            else item.get("value")
+            if item.get("value") is not None
+            else item.get("dato")
+        )
+        val = parsear_numero(val_raw)
+        if val is None or not (-2.0 <= val <= 16.0):
+            continue
+
+        ts_str = str(ts_raw).strip()
+        coinc = re.search(r"(\d{4}-\d{2}-\d{2})", ts_str)
+        if not coinc:
+            continue
+        fecha_iso = coinc.group(1)
+
+        previo = por_fecha.get(fecha_iso)
+        if previo is None or ts_str >= previo[0]:
+            por_fecha[fecha_iso] = (ts_str, round(val, 2))
+
+    return {k: v[1] for k, v in sorted(por_fecha.items())}
+
+
+def obtener_series_ina(
+    sesion: requests.Session,
+    fecha_hoy: str,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, float]]]:
+    """
+    Consulta la API pública del Instituto Nacional del Agua (INA - SIyAH),
+    que sincroniza las escalas oficiales de Prefectura Naval Argentina.
+    Devuelve el último dato por puerto y el historial reciente (últimos 20 días).
+    """
+    hoy_dt = date.fromisoformat(fecha_hoy)
+    inicio_iso = (hoy_dt - timedelta(days=20)).isoformat()
+    fin_iso = (hoy_dt + timedelta(days=1)).isoformat()
+
+    encontrados: Dict[str, Dict[str, Any]] = {}
+    historial_por_fecha: Dict[str, Dict[str, float]] = {}
+
+    for clave, site_code in INA_SITIOS.items():
+        params = {
+            "siteCode": site_code,
+            "varId": INA_VAR_ALTURA,
+            "timeStart": inicio_iso,
+            "timeEnd": fin_iso,
+            "format": "json",
+        }
+        try:
+            logger.info("Consultando API oficial INA (%s, siteCode=%s)...", clave, site_code)
+            resp = sesion.get(INA_DATOS_URL, params=params, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            serie = _parsear_serie_ina(resp.json())
+            if not serie:
+                logger.warning("INA respondió vacío para %s (siteCode=%s).", clave, site_code)
+                continue
+
+            fechas_ord = sorted(serie.keys())
+            ultima_fecha = fechas_ord[-1]
+            altura_m = serie[ultima_fecha]
+            variacion_cm: Optional[float] = None
+            if len(fechas_ord) >= 2:
+                prev_fecha = fechas_ord[-2]
+                variacion_cm = round((altura_m - serie[prev_fecha]) * 100.0, 1)
+
+            tendencia_txt = ""
+            if variacion_cm is not None:
+                if variacion_cm >= 2.0:
+                    tendencia_txt = "sube"
+                elif variacion_cm <= -2.0:
+                    tendencia_txt = "baja"
+                else:
+                    tendencia_txt = "estacionado"
+
+            encontrados[clave] = {
+                "altura_m": altura_m,
+                "variacion_cm": variacion_cm,
+                "tendencia_txt": tendencia_txt,
+                "fecha_lectura": ultima_fecha,
+                "fuente": "INA",
+            }
+            for f_iso, alt in serie.items():
+                historial_por_fecha.setdefault(f_iso, {})[clave] = alt
+            logger.info(
+                "INA OK %s: %.2f m (%s, %d días).",
+                clave,
+                altura_m,
+                ultima_fecha,
+                len(serie),
+            )
+        except Exception as exc:
+            logger.warning("No se pudo obtener %s desde INA (%s).", clave, exc)
+
+    return encontrados, historial_por_fecha
+
+
 def obtener_alturas_pna(
     sesion: requests.Session,
     historico: List[Dict[str, str]],
     fecha_hoy: str,
-) -> Tuple[Dict[str, Dict[str, Any]], str]:
+) -> Tuple[Dict[str, Dict[str, Any]], str, Dict[str, Dict[str, float]]]:
     """
-    Descarga los registros oficiales de Prefectura Naval Argentina.
-    Si la web falla o no responde, usa los últimos valores guardados en el CSV.
+    Obtiene las alturas oficiales combinando:
+    1) API abierta del INA (SIyAH), que replica escalas de Prefectura con historial.
+    2) Respaldo directo en las tablas HTML de Prefectura Naval Argentina.
+    3) Último registro válido guardado en el CSV local.
     """
-    encontrados: Dict[str, Dict[str, Any]] = {}
+    encontrados, historial_ina = obtener_series_ina(sesion, fecha_hoy)
     estado_fuente = "en_vivo"
 
-    for url in PNA_URLS:
-        try:
-            logger.info("Consultando Prefectura Naval: %s", url)
-            resp = sesion.get(url, timeout=HTTP_TIMEOUT)
-            resp.raise_for_status()
-            resp.encoding = resp.apparent_encoding or "utf-8"
-            parcial = _parsear_tabla_pna(resp.text)
-            for k, v in parcial.items():
-                encontrados.setdefault(k, v)
-            if "formosa" in encontrados:
-                break
-        except Exception as exc:
-            logger.warning("No se pudo obtener %s (%s).", url, exc)
+    # Si falta algún puerto en INA, completar con Prefectura Naval HTML
+    puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
+    if puertos_faltantes:
+        for url in PNA_URLS:
+            try:
+                logger.info("Consultando respaldo Prefectura Naval: %s", url)
+                resp = sesion.get(url, timeout=HTTP_TIMEOUT)
+                resp.raise_for_status()
+                resp.encoding = resp.apparent_encoding or "utf-8"
+                parcial = _parsear_tabla_pna(resp.text)
+                for k, v in parcial.items():
+                    encontrados.setdefault(k, v)
+                if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
+                    break
+            except Exception as exc:
+                logger.warning("No se pudo obtener %s (%s).", url, exc)
 
     if not encontrados:
         estado_fuente = "ultimo_registro_guardado"
@@ -550,7 +693,7 @@ def obtener_alturas_pna(
             "en_vivo": en_vivo,
         }
 
-    return resultado, estado_fuente
+    return resultado, estado_fuente, historial_ina
 
 
 # ==============================================================================
@@ -1241,8 +1384,8 @@ def construir_dashboard() -> Dict[str, Any]:
     sesion = crear_sesion_http()
     historico = cargar_historico_csv()
 
-    # 1. Puertos de Prefectura (Micro + Vecinos)
-    puertos, estado_pna = obtener_alturas_pna(sesion, historico, fecha_hoy)
+    # 1. Puertos oficiales: INA (JSON con historial) + respaldo Prefectura Naval
+    puertos, estado_pna, historial_ina = obtener_alturas_pna(sesion, historico, fecha_hoy)
 
     # 2. Lluvias en 4 zonas (Meso)
     zonas_lluvia, lluvias_ok = obtener_lluvias_cuenca(sesion)
@@ -1292,8 +1435,25 @@ def construir_dashboard() -> Dict[str, Any]:
         "estado_pna": estado_pna,
     }
 
-    historico_sin_hoy = [f for f in historico if f.get("fecha") != fecha_hoy]
-    historico_actualizado = historico_sin_hoy + [nueva_fila]
+    # Combinar historial real descargado del INA (para mostrar curva desde el día 1)
+    mapa_historico: Dict[str, Dict[str, str]] = {
+        f["fecha"]: dict(f) for f in historico if f.get("fecha")
+    }
+    for f_iso, lecturas in sorted(historial_ina.items()):
+        if f_iso >= fecha_hoy:
+            continue
+        existente = mapa_historico.get(f_iso, {"fecha": f_iso})
+        for clave, col_alt in (
+            ("formosa", "altura_formosa_m"),
+            ("pilcomayo", "altura_pilcomayo_m"),
+            ("bermejo", "altura_bermejo_m"),
+        ):
+            if clave in lecturas and not (existente.get(col_alt) or "").strip():
+                existente[col_alt] = f"{lecturas[clave]:.2f}"
+        mapa_historico[f_iso] = existente
+
+    mapa_historico[fecha_hoy] = nueva_fila
+    historico_actualizado = [mapa_historico[k] for k in sorted(mapa_historico.keys())]
     guardar_historico_csv(historico_actualizado)
 
     # Historial reciente (últimos 14 días reales registrados) para graficar
