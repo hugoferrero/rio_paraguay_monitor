@@ -1507,10 +1507,19 @@
 
         var STORAGE_KEY_URL = "monitor_rio_py_github_url";
         var STORAGE_KEY_CACHE = "monitor_rio_py_last_json";
+        var STORAGE_KEY_LIVE_PORTS = "monitor_rio_py_live_ports";
+        var STORAGE_KEY_LOCAL_HIST = "monitor_rio_py_local_history";
         var FETCH_TIMEOUT_MS = 12000;
+
+        var NIVEL_ATENCION_M = 7.0;
+        var NIVEL_ALERTA_M = 7.8;
+        var NIVEL_EVACUACION_M = 8.3;
+        var DIAS_SEMANA_CORTOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+        var MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
         var state = {
           data: null,
+          livePorts: null,
           microMode: "semana",
           rainMode: "corto",
           zoomMicro: false,
@@ -1554,6 +1563,652 @@
             return null;
           }
         }
+
+        function saveLivePorts(payload) {
+          try {
+            localStorage.setItem(STORAGE_KEY_LIVE_PORTS, JSON.stringify(payload));
+          } catch (_err) {
+            /* cuota llena o modo privado */
+          }
+        }
+
+        function loadLivePorts() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY_LIVE_PORTS);
+            if (!raw) return null;
+            return JSON.parse(raw);
+          } catch (_err) {
+            return null;
+          }
+        }
+
+        function loadLocalHistory() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEY_LOCAL_HIST);
+            if (!raw) return {};
+            var parsed = JSON.parse(raw);
+            return parsed && typeof parsed === "object" ? parsed : {};
+          } catch (_err) {
+            return {};
+          }
+        }
+
+        function saveLocalHistory(hist) {
+          try {
+            localStorage.setItem(STORAGE_KEY_LOCAL_HIST, JSON.stringify(hist));
+          } catch (_err) {
+            /* cuota llena o modo privado */
+          }
+        }
+
+        // =====================================================================
+        // PLAN B NATIVO: PARSER Y MEZCLA DE ALTURAS EN VIVO DESDE PREFECTURA
+        // (Usa la conexión del teléfono en Argentina vía window.RioNative)
+        // =====================================================================
+        function getArgentinaNow() {
+          var now = new Date();
+          var utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+          var ar = new Date(utcMs - 3 * 3600000);
+          var y = ar.getUTCFullYear();
+          var m = String(ar.getUTCMonth() + 1).padStart(2, "0");
+          var d = String(ar.getUTCDate()).padStart(2, "0");
+          var hh = String(ar.getUTCHours()).padStart(2, "0");
+          var mm = String(ar.getUTCMinutes()).padStart(2, "0");
+          return {
+            iso: ar.toISOString(),
+            dateIso: y + "-" + m + "-" + d,
+            timeText: hh + ":" + mm,
+          };
+        }
+
+        function formatShortDayFromIso(fechaIso) {
+          var parts = String(fechaIso || "").split("-");
+          if (parts.length !== 3) return fechaIso;
+          var dt = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+          if (isNaN(dt.getTime())) return fechaIso;
+          var pyWeekday = (dt.getUTCDay() + 6) % 7;
+          return DIAS_SEMANA_CORTOS[pyWeekday] + " " + dt.getUTCDate();
+        }
+
+        function formatLongDateFromIso(fechaIso) {
+          var parts = String(fechaIso || "").split("-");
+          if (parts.length !== 3) return fechaIso;
+          var mIdx = Number(parts[1]) - 1;
+          var day = Number(parts[2]);
+          if (mIdx < 0 || mIdx > 11 || isNaN(day)) return fechaIso;
+          return day + " " + MESES_CORTOS[mIdx];
+        }
+
+        function normalizePnaText(str) {
+          var txt = String(str || "");
+          if (txt.normalize) {
+            txt = txt.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+          }
+          return txt.replace(/\s+/g, " ").trim().toUpperCase();
+        }
+
+        function parsePnaNumber(val) {
+          if (val === null || val === undefined) return null;
+          if (typeof val === "number") return isFinite(val) ? val : null;
+          var s = String(val).trim();
+          if (!s || /^(?:--|-|S\/D|SD|N\/D|S\/E)$/i.test(s)) return null;
+          var m = s.replace(/\s+/g, "").match(/[-+]?\d+(?:[.,]\d+)?/);
+          if (!m) return null;
+          var numStr = m[0];
+          if (numStr.indexOf(",") !== -1 && numStr.indexOf(".") !== -1) {
+            numStr = numStr.replace(/\./g, "").replace(",", ".");
+          } else if (numStr.indexOf(",") !== -1) {
+            numStr = numStr.replace(",", ".");
+          }
+          var parsed = parseFloat(numStr);
+          return isFinite(parsed) ? parsed : null;
+        }
+
+        function mapPnaColumns(table) {
+          var map = {};
+          var rows = table.querySelectorAll("tr");
+          var limit = Math.min(rows.length, 3);
+          for (var r = 0; r < limit; r++) {
+            var cells = rows[r].querySelectorAll("th, td");
+            if (cells.length < 3) continue;
+            var texts = [];
+            for (var c = 0; c < cells.length; c++) {
+              texts.push(normalizePnaText(cells[c].textContent));
+            }
+            var joined = texts.join(" ");
+            if (
+              joined.indexOf("PUERTO") === -1 &&
+              joined.indexOf("LOCALIDAD") === -1 &&
+              joined.indexOf("ESTACION") === -1
+            ) {
+              continue;
+            }
+            for (var i = 0; i < texts.length; i++) {
+              var t = texts[i];
+              if (t.indexOf("PUERTO") !== -1 || t.indexOf("LOCALIDAD") !== -1 || t.indexOf("ESTACION") !== -1) {
+                if (map.puerto === undefined) map.puerto = i;
+              } else if (t.indexOf("RIO") !== -1) {
+                if (map.rio === undefined) map.rio = i;
+              } else if (t.indexOf("VARIAC") !== -1 || t.indexOf("DIF") !== -1) {
+                if (map.variacion === undefined) map.variacion = i;
+              } else if (t.indexOf("ANTERIOR") !== -1 || t.indexOf("ANT.") !== -1 || t.indexOf("REG. ANT") !== -1) {
+                if (map.anterior === undefined) map.anterior = i;
+              } else if (t.indexOf("ESTADO") !== -1 || t.indexOf("TENDENCIA") !== -1) {
+                if (map.estado === undefined) map.estado = i;
+              } else if (
+                t.indexOf("ALERTA") !== -1 ||
+                t.indexOf("EVAC") !== -1 ||
+                t.indexOf("FECHA") !== -1 ||
+                t.indexOf("HORA") !== -1
+              ) {
+                continue;
+              } else if (
+                t.indexOf("ALTURA") !== -1 ||
+                t.indexOf("ULTIMO") !== -1 ||
+                t.indexOf("REGISTRO") !== -1 ||
+                t.indexOf("ACTUAL") !== -1
+              ) {
+                if (map.altura === undefined) map.altura = i;
+              }
+            }
+            if (Object.keys(map).length > 0) break;
+          }
+          return map;
+        }
+
+        function parsePrefecturaHtml(html) {
+          var found = {};
+          if (!html || typeof DOMParser === "undefined") return found;
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var tables = doc.querySelectorAll("table");
+          var targets = [
+            { key: "formosa", pattern: /\bFORMOSA\b/, river: "PARAGUAY" },
+            { key: "pilcomayo", pattern: /\bPILCOMAYO\b/, river: "PARAGUAY" },
+            { key: "bermejo", pattern: /\bBERMEJO\b/, river: "PARAGUAY" },
+          ];
+
+          for (var ti = 0; ti < tables.length; ti++) {
+            var table = tables[ti];
+            var cols = mapPnaColumns(table);
+            var rows = table.querySelectorAll("tr");
+            for (var ri = 0; ri < rows.length; ri++) {
+              var cellEls = rows[ri].querySelectorAll("td, th");
+              if (cellEls.length < 3) continue;
+              var cells = [];
+              var cellsNorm = [];
+              for (var ci = 0; ci < cellEls.length; ci++) {
+                var rawTxt = (cellEls[ci].textContent || "").replace(/\s+/g, " ").trim();
+                cells.push(rawTxt);
+                cellsNorm.push(normalizePnaText(rawTxt));
+              }
+
+              var idxPuerto = cols.puerto !== undefined ? cols.puerto : -1;
+              var portText = idxPuerto >= 0 && idxPuerto < cellsNorm.length
+                ? cellsNorm[idxPuerto]
+                : cellsNorm.slice(0, 2).join(" | ");
+              var rowNorm = cellsNorm.join(" | ");
+
+              if (
+                (portText.indexOf("PUERTO /") !== -1 ||
+                  portText.indexOf("LOCALIDAD") !== -1 ||
+                  portText.indexOf("ESTACION") !== -1) &&
+                portText.indexOf("FORMOSA") === -1
+              ) {
+                continue;
+              }
+
+              for (var k = 0; k < targets.length; k++) {
+                var target = targets[k];
+                if (found[target.key]) continue;
+                if (!target.pattern.test(portText)) continue;
+
+                var idxRio = cols.rio !== undefined ? cols.rio : -1;
+                var riverText = idxRio >= 0 && idxRio < cellsNorm.length ? cellsNorm[idxRio] : rowNorm;
+                if (
+                  (riverText.indexOf("PARANA") !== -1 ||
+                    riverText.indexOf("URUGUAY") !== -1 ||
+                    riverText.indexOf("PLATA") !== -1 ||
+                    riverText.indexOf("IGUAZU") !== -1) &&
+                  riverText.indexOf(target.river) === -1 &&
+                  target.key !== "formosa"
+                ) {
+                  continue;
+                }
+
+                var heightM = null;
+                var idxHeight = -1;
+                if (cols.altura !== undefined && cols.altura < cells.length) {
+                  var mappedVal = parsePnaNumber(cells[cols.altura]);
+                  if (mappedVal !== null && mappedVal >= -2 && mappedVal <= 16) {
+                    heightM = Math.round(mappedVal * 100) / 100;
+                    idxHeight = cols.altura;
+                  }
+                }
+                if (heightM === null) {
+                  for (var idx = 0; idx < cells.length; idx++) {
+                    if (idx === idxPuerto || idx === idxRio) continue;
+                    var ct = cells[idx];
+                    if (!ct) continue;
+                    if (ct.indexOf("/") !== -1 || ct.indexOf(":") !== -1) continue;
+                    if ((ct.match(/-/g) || []).length >= 2 && ct.length >= 8) continue;
+                    var cn = cellsNorm[idx];
+                    if (
+                      cn === "CRECE" ||
+                      cn === "BAJA" ||
+                      cn === "ESTAC" ||
+                      cn === "ESTACIONADO" ||
+                      cn === "PARAGUAY" ||
+                      cn === "S/D" ||
+                      cn === "SD"
+                    ) {
+                      continue;
+                    }
+                    var fallbackVal = parsePnaNumber(ct);
+                    if (fallbackVal !== null && fallbackVal >= -2 && fallbackVal <= 16) {
+                      heightM = Math.round(fallbackVal * 100) / 100;
+                      idxHeight = idx;
+                      break;
+                    }
+                  }
+                }
+                if (heightM === null) continue;
+
+                var varCm = null;
+                if (cols.variacion !== undefined && cols.variacion < cells.length) {
+                  var vRaw = parsePnaNumber(cells[cols.variacion]);
+                  if (vRaw !== null && Math.abs(vRaw) < 5) {
+                    varCm = Math.round(vRaw * 1000) / 10;
+                  }
+                }
+                if (varCm === null && cols.anterior !== undefined && cols.anterior < cells.length) {
+                  var prevAlt = parsePnaNumber(cells[cols.anterior]);
+                  if (prevAlt !== null && prevAlt >= -2 && prevAlt <= 16) {
+                    varCm = Math.round((heightM - prevAlt) * 1000) / 10;
+                  }
+                }
+                if (varCm === null && idxHeight >= 0 && idxHeight + 1 < cells.length) {
+                  for (var vi = idxHeight + 1; vi < cells.length; vi++) {
+                    if (/^[-+]\s*\d+[.,]\d+$/.test(cells[vi])) {
+                      var signedVal = parsePnaNumber(cells[vi]);
+                      if (signedVal !== null && Math.abs(signedVal) < 5) {
+                        varCm = Math.round(signedVal * 1000) / 10;
+                        break;
+                      }
+                    }
+                  }
+                }
+
+                var trendTxt = "";
+                var idxState = cols.estado !== undefined ? cols.estado : -1;
+                var stateText = idxState >= 0 && idxState < cellsNorm.length ? cellsNorm[idxState] : rowNorm;
+                if (/\b(CRECE|SUBE)\b/.test(stateText)) trendTxt = "sube";
+                else if (/\bBAJA\b/.test(stateText)) trendTxt = "baja";
+                else if (/\b(ESTAC|ESTACIONADO)\b/.test(stateText)) trendTxt = "estacionado";
+
+                found[target.key] = {
+                  altura_m: heightM,
+                  variacion_cm: varCm,
+                  tendencia_txt: trendTxt,
+                };
+              }
+            }
+          }
+          return found;
+        }
+
+        function classifyLevel(alturaM) {
+          if (typeof alturaM !== "number" || !isFinite(alturaM)) {
+            return { nivel: "sin_datos", etiqueta: "Sin lectura", color: "#94a3b8", emoji: "⚪" };
+          }
+          if (alturaM >= NIVEL_EVACUACION_M) {
+            return { nivel: "evacuacion", etiqueta: "Evacuación", color: "#ef4444", emoji: "🔴" };
+          }
+          if (alturaM >= NIVEL_ALERTA_M) {
+            return { nivel: "alerta", etiqueta: "Alerta", color: "#f97316", emoji: "🟠" };
+          }
+          if (alturaM >= NIVEL_ATENCION_M) {
+            return { nivel: "atencion", etiqueta: "Atención", color: "#f59e0b", emoji: "🟡" };
+          }
+          return { nivel: "normal", etiqueta: "Normal", color: "#22c55e", emoji: "🟢" };
+        }
+
+        function formatDistanceText(alturaM, threshold, label) {
+          if (typeof alturaM !== "number" || !isFinite(alturaM)) {
+            return "Marca oficial de " + label + ": " + formatMeters(threshold) + " m";
+          }
+          var diff = Math.round((threshold - alturaM) * 100) / 100;
+          if (diff > 0) return "Faltan " + formatMeters(diff) + " m para " + label;
+          if (diff === 0) return "Está justo en el nivel de " + label;
+          return "Superó " + label + " por " + formatMeters(Math.abs(diff)) + " m";
+        }
+
+        function updateLocalHistoryFromPorts(found, todayIso) {
+          var hist = loadLocalHistory();
+          var entry = hist[todayIso] ? Object.assign({}, hist[todayIso]) : {};
+          ["formosa", "pilcomayo", "bermejo"].forEach(function (k) {
+            if (found[k] && typeof found[k].altura_m === "number") {
+              entry[k] = found[k].altura_m;
+            }
+          });
+          hist[todayIso] = entry;
+          var keys = Object.keys(hist).sort();
+          if (keys.length > 30) {
+            var trimmed = {};
+            keys.slice(keys.length - 30).forEach(function (d) {
+              trimmed[d] = hist[d];
+            });
+            hist = trimmed;
+          }
+          saveLocalHistory(hist);
+          return hist;
+        }
+
+        function findPrevLocalHeight(hist, key, todayIso) {
+          var dates = Object.keys(hist || {}).sort();
+          for (var i = dates.length - 1; i >= 0; i--) {
+            if (dates[i] < todayIso && typeof hist[dates[i]][key] === "number") {
+              return hist[dates[i]][key];
+            }
+          }
+          return null;
+        }
+
+        function buildSimpleProjection7d(todayIso, formosaPort, pilPort, berPort, zonas) {
+          if (!formosaPort || typeof formosaPort.altura_m !== "number") return [];
+          var baseAlt = formosaPort.altura_m;
+          var baseRate = typeof formosaPort.variacion_cm === "number"
+            ? formosaPort.variacion_cm / 100
+            : formosaPort.tendencia === "sube"
+              ? 0.06
+              : formosaPort.tendencia === "baja"
+                ? -0.04
+                : 0;
+          baseRate = Math.max(-0.35, Math.min(0.45, baseRate));
+
+          var pushUp = 0;
+          if (pilPort && typeof pilPort.variacion_cm === "number") {
+            pushUp += Math.max(-0.08, Math.min(0.12, (pilPort.variacion_cm / 100) * 0.25));
+          }
+          if (berPort && typeof berPort.variacion_cm === "number") {
+            pushUp += Math.max(-0.05, Math.min(0.06, (berPort.variacion_cm / 100) * 0.1));
+          }
+          var rainBonus = 0;
+          if (Array.isArray(zonas)) {
+            zonas.forEach(function (z) {
+              if (!z || !z.disponible) return;
+              if (z.id === "formosa" && typeof z.llovera_7d_mm === "number") {
+                rainBonus += Math.min(0.08, z.llovera_7d_mm / 1800);
+              } else if (z.id === "asuncion" && typeof z.llovera_7d_mm === "number") {
+                rainBonus += Math.min(0.08, z.llovera_7d_mm / 2000);
+              }
+            });
+          }
+
+          var parts = todayIso.split("-");
+          var baseDate = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+          var points = [];
+          var current = baseAlt;
+          for (var d = 1; d <= 7; d++) {
+            var dt = new Date(baseDate.getTime() + d * 86400000);
+            var fIso = dt.getUTCFullYear() + "-" +
+              String(dt.getUTCMonth() + 1).padStart(2, "0") + "-" +
+              String(dt.getUTCDate()).padStart(2, "0");
+            var inertia = Math.pow(0.84, d);
+            var upstream = d >= 3 ? (pushUp + rainBonus * 0.6) : (rainBonus * 0.25);
+            var delta = baseRate * inertia + upstream;
+            delta = Math.max(-0.28, Math.min(0.32, delta));
+            current = Math.round(Math.max(0.2, current + delta) * 100) / 100;
+            points.push({
+              fecha: fIso,
+              etiqueta_dia: formatShortDayFromIso(fIso),
+              etiqueta_fecha: formatLongDateFromIso(fIso),
+              altura_m: current,
+              tipo: "proyeccion",
+            });
+          }
+          return points;
+        }
+
+        function formatNeighborsCopy(pil, ber) {
+          var parts = [];
+          if (pil && typeof pil.altura_m === "number") {
+            parts.push("Puerto Pilcomayo está en " + formatMeters(pil.altura_m) + " m");
+          }
+          if (ber && typeof ber.altura_m === "number") {
+            parts.push("Puerto Bermejo marca " + formatMeters(ber.altura_m) + " m");
+          }
+          if (parts.length === 0) {
+            return "Todavía no hay lecturas recientes de los puertos vecinos.";
+          }
+          return parts.join(" y ") + ". El agua que pasa por Pilcomayo suele reflejarse en Formosa pocos días después.";
+        }
+
+        function applyLivePortsToDashboard(baseData, livePayload) {
+          if (!baseData && (!livePayload || !livePayload.ports)) return null;
+          var data = baseData
+            ? JSON.parse(JSON.stringify(baseData))
+            : {
+                meta: {
+                  app: "Monitor Río Paraguay - Formosa",
+                  estado_fuentes: {},
+                  enlace_mapa_inundaciones: "https://sites.research.google/floods/",
+                },
+                resumen_principal: { umbrales: {} },
+                escala_micro_formosa: {},
+                escala_meso_cuenca: { puertos_vecinos: {} },
+                escala_macro_clima: { el_nino: {} },
+              };
+
+          if (!livePayload || !livePayload.ports) return data;
+          var lp = livePayload.ports;
+          var localHist = loadLocalHistory();
+          var todayIso = livePayload.dateIso || getArgentinaNow().dateIso;
+
+          data.meta = data.meta || {};
+          data.meta.estado_fuentes = data.meta.estado_fuentes || {};
+          data.resumen_principal = data.resumen_principal || {};
+          data.escala_micro_formosa = data.escala_micro_formosa || {};
+          data.escala_meso_cuenca = data.escala_meso_cuenca || {};
+          data.escala_meso_cuenca.puertos_vecinos = data.escala_meso_cuenca.puertos_vecinos || {};
+
+          function buildPortObj(key, displayName, raw) {
+            if (!raw || typeof raw.altura_m !== "number") return null;
+            var varCm = typeof raw.variacion_cm === "number" ? raw.variacion_cm : null;
+            if (varCm === null) {
+              var prevAlt = findPrevLocalHeight(localHist, key, todayIso);
+              if (prevAlt !== null) {
+                varCm = Math.round((raw.altura_m - prevAlt) * 1000) / 10;
+              }
+            }
+            var tend = "estacionado";
+            if (varCm !== null) {
+              if (varCm >= 2) tend = "sube";
+              else if (varCm <= -2) tend = "baja";
+            } else if (raw.tendencia_txt) {
+              tend = raw.tendencia_txt;
+            }
+            return {
+              nombre: displayName,
+              altura_m: raw.altura_m,
+              altura_texto: formatMeters(raw.altura_m) + " m",
+              variacion_cm: varCm,
+              tendencia: tend,
+              en_vivo: true,
+            };
+          }
+
+          var formosaObj = buildPortObj("formosa", "Formosa", lp.formosa);
+          var pilObj = buildPortObj("pilcomayo", "Puerto Pilcomayo", lp.pilcomayo);
+          var berObj = buildPortObj("bermejo", "Puerto Bermejo", lp.bermejo);
+
+          if (pilObj) data.escala_meso_cuenca.puertos_vecinos.pilcomayo = pilObj;
+          if (berObj) data.escala_meso_cuenca.puertos_vecinos.bermejo = berObj;
+          if (pilObj || berObj) {
+            data.escala_meso_cuenca.puertos_vecinos.explicacion = formatNeighborsCopy(
+              data.escala_meso_cuenca.puertos_vecinos.pilcomayo,
+              data.escala_meso_cuenca.puertos_vecinos.bermejo
+            );
+          }
+
+          if (formosaObj) {
+            var alt = formosaObj.altura_m;
+            var sem = classifyLevel(alt);
+            var ritmoCorto = "Estable hoy";
+            if (typeof formosaObj.variacion_cm === "number") {
+              var r = Math.round(formosaObj.variacion_cm);
+              if (r >= 2) ritmoCorto = "Sube +" + r + " cm hoy";
+              else if (r <= -2) ritmoCorto = "Baja " + r + " cm hoy";
+            } else if (formosaObj.tendencia === "sube") {
+              ritmoCorto = "En subida";
+            } else if (formosaObj.tendencia === "baja") {
+              ritmoCorto = "En bajada";
+            }
+
+            data.meta.estado_fuentes.prefectura = "en_vivo_telefono";
+            var baseUpdated = data.meta.actualizado_texto || "";
+            data.meta.actualizado_texto = baseUpdated
+              ? baseUpdated + " · Puerto en vivo (" + (livePayload.timeText || "") + " hs)"
+              : "Puerto actualizado hoy " + formatLongDateFromIso(todayIso) + " a las " + (livePayload.timeText || "") + " hs";
+
+            var rMain = data.resumen_principal;
+            rMain.ciudad = rMain.ciudad || "Puerto Formosa";
+            rMain.rio = rMain.rio || "Río Paraguay";
+            rMain.altura_actual_m = alt;
+            rMain.altura_actual_texto = formosaObj.altura_texto;
+            rMain.variacion_diaria_cm = formosaObj.variacion_cm;
+            rMain.variacion_texto = ritmoCorto;
+            rMain.tendencia_hoy = formosaObj.tendencia;
+            rMain.estado_nivel = sem.nivel;
+            rMain.estado_etiqueta = sem.etiqueta;
+            rMain.estado_color = sem.color;
+            rMain.estado_emoji = sem.emoji;
+            rMain.umbrales = {
+              atencion_m: NIVEL_ATENCION_M,
+              alerta_m: NIVEL_ALERTA_M,
+              evacuacion_m: NIVEL_EVACUACION_M,
+              distancia_alerta_m: Math.round((NIVEL_ALERTA_M - alt) * 100) / 100,
+              distancia_evacuacion_m: Math.round((NIVEL_EVACUACION_M - alt) * 100) / 100,
+              texto_alerta: formatDistanceText(alt, NIVEL_ALERTA_M, "Alerta"),
+              texto_evacuacion: formatDistanceText(alt, NIVEL_EVACUACION_M, "Evacuación"),
+            };
+
+            if (sem.nivel === "evacuacion") {
+              rMain.frase_pronostico =
+                "El río está por encima del nivel de evacuación (8,30 m). Seguí las indicaciones oficiales de Defensa Civil y Prefectura.";
+            } else if (sem.nivel === "alerta") {
+              rMain.frase_pronostico =
+                "El río está en nivel de alerta (7,80 m). Conviene seguir de cerca la evolución diaria y los avisos oficiales.";
+            } else if (sem.nivel === "atencion") {
+              rMain.frase_pronostico =
+                "El río está alto, en zona de atención. Prestá atención a las lluvias previstas en Paraguay y Formosa.";
+            } else {
+              rMain.frase_pronostico =
+                "El río se mantiene dentro de valores normales en Puerto Formosa. " + ritmoCorto + ".";
+            }
+
+            // Fusionar historial de GitHub + historial local guardado en el teléfono
+            var byDate = {};
+            var ghHist = data.escala_micro_formosa.historial_dias || [];
+            ghHist.forEach(function (pt) {
+              if (pt && pt.fecha && typeof pt.altura_m === "number") {
+                byDate[pt.fecha] = pt;
+              }
+            });
+            Object.keys(localHist)
+              .sort()
+              .forEach(function (dIso) {
+                if (typeof localHist[dIso].formosa === "number") {
+                  byDate[dIso] = {
+                    fecha: dIso,
+                    etiqueta_dia: dIso === todayIso ? "Hoy" : formatShortDayFromIso(dIso),
+                    etiqueta_fecha: formatLongDateFromIso(dIso),
+                    altura_m: localHist[dIso].formosa,
+                    tipo: "real",
+                  };
+                }
+              });
+            byDate[todayIso] = {
+              fecha: todayIso,
+              etiqueta_dia: "Hoy",
+              etiqueta_fecha: formatLongDateFromIso(todayIso),
+              altura_m: alt,
+              tipo: "real",
+            };
+            var mergedHist = Object.keys(byDate)
+              .sort()
+              .slice(-14)
+              .map(function (d) {
+                return byDate[d];
+              });
+            data.escala_micro_formosa.historial_dias = mergedHist;
+
+            // Calcular estimación simple a 7 días con los datos en vivo
+            var proy = buildSimpleProjection7d(
+              todayIso,
+              formosaObj,
+              data.escala_meso_cuenca.puertos_vecinos.pilcomayo,
+              data.escala_meso_cuenca.puertos_vecinos.bermejo,
+              data.escala_meso_cuenca.zonas_lluvia
+            );
+            if (proy.length > 0) {
+              data.escala_micro_formosa.proyeccion_7d = proy;
+              data.escala_micro_formosa.serie_combinada = mergedHist.slice(-7).concat(proy);
+              var lastAlt = proy[proy.length - 1].altura_m;
+              var diffWeek = Math.round((lastAlt - alt) * 100) / 100;
+              if (diffWeek >= 0.15) {
+                rMain.tendencia_7d_texto = "Podría subir unos " + Math.round(diffWeek * 100) + " cm en 7 días";
+              } else if (diffWeek <= -0.15) {
+                rMain.tendencia_7d_texto = "Podría bajar unos " + Math.round(Math.abs(diffWeek) * 100) + " cm en 7 días";
+              } else {
+                rMain.tendencia_7d_texto = "Estable esta semana";
+              }
+            }
+          }
+
+          return data;
+        }
+
+        function triggerNativePrefectura() {
+          if (
+            typeof window.RioNative !== "undefined" &&
+            typeof window.RioNative.fetchRiverHeightsAsync === "function"
+          ) {
+            try {
+              window.RioNative.fetchRiverHeightsAsync();
+            } catch (_err) {
+              /* si el puente no responde, seguimos con GitHub */
+            }
+          }
+        }
+
+        window.__onNativePrefectura = function (payload) {
+          if (!payload || !payload.ok || !payload.html) {
+            return;
+          }
+          var found = parsePrefecturaHtml(payload.html);
+          if (!found.formosa && !found.pilcomayo && !found.bermejo) {
+            return;
+          }
+          var arNow = getArgentinaNow();
+          updateLocalHistoryFromPorts(found, arNow.dateIso);
+          var liveObj = {
+            updatedAtIso: arNow.iso,
+            dateIso: arNow.dateIso,
+            timeText: arNow.timeText,
+            sourceUrl: payload.url || "",
+            ports: found,
+          };
+          state.livePorts = liveObj;
+          saveLivePorts(liveObj);
+
+          var base = state.data || loadCachedData();
+          var merged = applyLivePortsToDashboard(base, liveObj);
+          if (merged) {
+            saveCachedData(merged);
+            setNotice(false);
+            renderDashboard(merged);
+          }
+        };
 
         function formatMeters(val) {
           if (typeof val !== "number" || !isFinite(val)) return "—";
@@ -2233,6 +2888,7 @@
           var bustUrl = baseUrl + separator + "t=" + Date.now();
 
           setLoading(true);
+          triggerNativePrefectura();
           fetchWithTimeout(bustUrl, FETCH_TIMEOUT_MS)
             .then(function (resp) {
               if (!resp.ok) {
@@ -2241,9 +2897,12 @@
               return resp.json();
             })
             .then(function (json) {
-              saveCachedData(json);
+              var merged = state.livePorts
+                ? applyLivePortsToDashboard(json, state.livePorts)
+                : json;
+              saveCachedData(merged);
               setNotice(false);
-              renderDashboard(json);
+              renderDashboard(merged);
             })
             .catch(function () {
               var cached = loadCachedData();
@@ -2380,12 +3039,16 @@
           });
         }
 
-        // Inicio rápido: pintar caché local si existe y luego refrescar desde GitHub
+        // Inicio rápido: pintar caché local si existe y refrescar desde GitHub + Prefectura en vivo
         function init() {
           bindEvents();
+          state.livePorts = loadLivePorts();
           var cached = loadCachedData();
           if (cached) {
-            renderDashboard(cached);
+            var initial = state.livePorts
+              ? applyLivePortsToDashboard(cached, state.livePorts)
+              : cached;
+            renderDashboard(initial);
           }
           loadData();
         }
