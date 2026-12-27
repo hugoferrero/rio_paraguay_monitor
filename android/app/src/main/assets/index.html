@@ -1606,15 +1606,15 @@
         // =====================================================================
         function getArgentinaNow() {
           var now = new Date();
-          var utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-          var ar = new Date(utcMs - 3 * 3600000);
+          // getTime() ya está en UTC; restar 3 h fija siempre la hora de Argentina (UTC-3)
+          var ar = new Date(now.getTime() - 3 * 3600000);
           var y = ar.getUTCFullYear();
           var m = String(ar.getUTCMonth() + 1).padStart(2, "0");
           var d = String(ar.getUTCDate()).padStart(2, "0");
           var hh = String(ar.getUTCHours()).padStart(2, "0");
           var mm = String(ar.getUTCMinutes()).padStart(2, "0");
           return {
-            iso: ar.toISOString(),
+            iso: now.toISOString(),
             dateIso: y + "-" + m + "-" + d,
             timeText: hh + ":" + mm,
           };
