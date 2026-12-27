@@ -2064,7 +2064,9 @@
             }
 
             data.meta.estado_fuentes.prefectura = "en_vivo_telefono";
-            var baseUpdated = data.meta.actualizado_texto || "";
+            var baseUpdated = (data.meta.actualizado_texto || "")
+              .replace(/\s*·\s*Puerto en vivo\s*\([^)]*\)/g, "")
+              .trim();
             data.meta.actualizado_texto = baseUpdated
               ? baseUpdated + " · Puerto en vivo (" + (livePayload.timeText || "") + " hs)"
               : "Puerto actualizado hoy " + formatLongDateFromIso(todayIso) + " a las " + (livePayload.timeText || "") + " hs";
