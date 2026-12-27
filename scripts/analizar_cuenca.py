@@ -81,13 +81,16 @@ PNA_URLS = [
     "https://www.prefecturanaval.gob.ar/alturas/",
 ]
 
+RIOMETRICS_URL = "https://riometrics.info/api/prefectura/stations"
+
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
 NOAA_WKSST_URL = "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for"
 NOAA_SSTOI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices"
 NOAA_ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 
-HTTP_TIMEOUT = 25
+HTTP_TIMEOUT = 20
+GOB_TIMEOUT = (6, 12)
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -190,10 +193,10 @@ def crear_sesion_http() -> requests.Session:
     """Crea una sesión HTTP con reintentos automáticos ante fallos temporales."""
     sesion = requests.Session()
     reintentos = Retry(
-        total=3,
-        read=3,
-        connect=3,
-        backoff_factor=1.5,
+        total=1,
+        read=1,
+        connect=1,
+        backoff_factor=0.8,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=("GET",),
     )
@@ -394,9 +397,9 @@ def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
     puertos_encontrados: Dict[str, Dict[str, Any]] = {}
 
     objetivos = {
-        "formosa": {"nombres": ["FORMOSA"], "rio": "PARAGUAY"},
-        "pilcomayo": {"nombres": ["PILCOMAYO"], "rio": "PARAGUAY"},
-        "bermejo": {"nombres": ["BERMEJO", "PUERTO BERMEJO"], "rio": "PARAGUAY"},
+        "formosa": {"patron": r"\bFORMOSA\b", "rio": "PARAGUAY"},
+        "pilcomayo": {"patron": r"\bPILCOMAYO\b", "rio": "PARAGUAY"},
+        "bermejo": {"patron": r"\bBERMEJO\b", "rio": "PARAGUAY"},
     }
 
     for tr in soup.find_all("tr"):
@@ -405,22 +408,18 @@ def _parsear_tabla_pna(html: str) -> Dict[str, Dict[str, Any]]:
             continue
 
         celdas_norm = [normalizar_texto(c) for c in celdas]
-        puerto_celda = celdas_norm[0]
+        texto_cabecera = " | ".join(celdas_norm[:2])
         texto_fila_norm = " | ".join(celdas_norm)
 
         for clave, regla in objetivos.items():
             if clave in puertos_encontrados:
                 continue
 
-            coincide_nombre = any(
-                puerto_celda == nombre or puerto_celda.startswith(nombre + " ")
-                for nombre in regla["nombres"]
-            )
-            if not coincide_nombre:
+            if not re.search(regla["patron"], texto_cabecera):
                 continue
 
             # Si menciona otro río distinto a Paraguay (p. ej. otro Bermejo), omitir
-            if "RIO" in texto_fila_norm or any(
+            if any(
                 r in texto_fila_norm for r in ("PARANA", "URUGUAY", "PLATA", "IGUAZU")
             ):
                 if regla["rio"] not in texto_fila_norm and clave != "formosa":
@@ -558,7 +557,7 @@ def obtener_series_ina(
         }
         try:
             logger.info("Consultando API oficial INA (%s, siteCode=%s)...", clave, site_code)
-            resp = sesion.get(INA_DATOS_URL, params=params, timeout=HTTP_TIMEOUT)
+            resp = sesion.get(INA_DATOS_URL, params=params, timeout=GOB_TIMEOUT)
             resp.raise_for_status()
             serie = _parsear_serie_ina(resp.json())
             if not serie:
@@ -604,6 +603,87 @@ def obtener_series_ina(
     return encontrados, historial_por_fecha
 
 
+def obtener_alturas_riometrics(sesion: requests.Session) -> Dict[str, Dict[str, Any]]:
+    """
+    Espejo comunitario abierto en JSON de las estaciones de Prefectura Naval
+    Argentina (útil cuando los servidores .gob.ar bloquean o demoran desde la nube).
+    """
+    encontrados: Dict[str, Dict[str, Any]] = {}
+    try:
+        logger.info("Consultando espejo JSON Riometrics: %s", RIOMETRICS_URL)
+        resp = sesion.get(RIOMETRICS_URL, timeout=GOB_TIMEOUT)
+        resp.raise_for_status()
+        payload = resp.json()
+        lista = (
+            payload
+            if isinstance(payload, list)
+            else payload.get("stations")
+            or payload.get("data")
+            or payload.get("results")
+            or []
+        )
+        if not isinstance(lista, list):
+            return encontrados
+
+        objetivos = {
+            "formosa": r"\bFORMOSA\b",
+            "pilcomayo": r"\bPILCOMAYO\b",
+            "bermejo": r"\bBERMEJO\b",
+        }
+        for est in lista:
+            if not isinstance(est, dict):
+                continue
+            nombre_norm = normalizar_texto(
+                str(est.get("nombre") or est.get("name") or est.get("station") or est.get("puerto") or "")
+            )
+            rio_norm = normalizar_texto(str(est.get("rio") or est.get("river") or ""))
+            for clave, patron in objetivos.items():
+                if clave in encontrados:
+                    continue
+                if not re.search(patron, nombre_norm):
+                    continue
+                if rio_norm and "PARAGUAY" not in rio_norm and clave != "formosa":
+                    continue
+                alt = parsear_numero(
+                    est.get("altura")
+                    if est.get("altura") is not None
+                    else est.get("height")
+                    if est.get("height") is not None
+                    else est.get("level")
+                    if est.get("level") is not None
+                    else est.get("value")
+                )
+                if alt is None or not (-2.0 <= alt <= 16.0):
+                    continue
+                var_raw = parsear_numero(
+                    est.get("variacion")
+                    if est.get("variacion") is not None
+                    else est.get("variation")
+                )
+                # Si la variación viene en metros (< 5), pasarla a centímetros
+                var_cm = None
+                if var_raw is not None:
+                    var_cm = round(var_raw * 100.0, 1) if abs(var_raw) < 5.0 else round(var_raw, 1)
+                tend_norm = normalizar_texto(str(est.get("tendencia") or est.get("trend") or est.get("estado") or ""))
+                tend_txt = ""
+                if "CREC" in tend_norm or "SUB" in tend_norm:
+                    tend_txt = "sube"
+                elif "BAJ" in tend_norm:
+                    tend_txt = "baja"
+                elif "ESTAC" in tend_norm:
+                    tend_txt = "estacionado"
+                encontrados[clave] = {
+                    "altura_m": round(alt, 2),
+                    "variacion_cm": var_cm,
+                    "tendencia_txt": tend_txt,
+                    "fuente": "Riometrics",
+                }
+                logger.info("Riometrics OK %s: %.2f m.", clave, alt)
+    except Exception as exc:
+        logger.warning("No se pudo obtener datos de Riometrics (%s).", exc)
+    return encontrados
+
+
 def obtener_alturas_pna(
     sesion: requests.Session,
     historico: List[Dict[str, str]],
@@ -612,28 +692,40 @@ def obtener_alturas_pna(
     """
     Obtiene las alturas oficiales combinando:
     1) API abierta del INA (SIyAH), que replica escalas de Prefectura con historial.
-    2) Respaldo directo en las tablas HTML de Prefectura Naval Argentina.
-    3) Último registro válido guardado en el CSV local.
+    2) Tablas HTML de Prefectura Naval Argentina (con detección flexible).
+    3) Espejo abierto JSON Riometrics (Prefectura Naval).
+    4) Último registro válido guardado en el CSV local.
     """
     encontrados, historial_ina = obtener_series_ina(sesion, fecha_hoy)
     estado_fuente = "en_vivo"
 
-    # Si falta algún puerto en INA, completar con Prefectura Naval HTML
+    # Paso 2: Si falta algún puerto en INA, probar tablas HTML de Prefectura Naval
     puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
     if puertos_faltantes:
         for url in PNA_URLS:
             try:
                 logger.info("Consultando respaldo Prefectura Naval: %s", url)
-                resp = sesion.get(url, timeout=HTTP_TIMEOUT)
+                resp = sesion.get(url, timeout=GOB_TIMEOUT)
                 resp.raise_for_status()
                 resp.encoding = resp.apparent_encoding or "utf-8"
                 parcial = _parsear_tabla_pna(resp.text)
+                if parcial:
+                    logger.info("Prefectura HTML OK (%s): %s", url, list(parcial.keys()))
+                else:
+                    logger.warning("Prefectura HTML sin coincidencias (%s, %d bytes).", url, len(resp.text))
                 for k, v in parcial.items():
                     encontrados.setdefault(k, v)
                 if all(p in encontrados for p in ("formosa", "pilcomayo", "bermejo")):
                     break
             except Exception as exc:
                 logger.warning("No se pudo obtener %s (%s).", url, exc)
+
+    # Paso 3: Si todavía falta algún puerto, probar espejo JSON abierto Riometrics
+    puertos_faltantes = [p for p in ("formosa", "pilcomayo", "bermejo") if p not in encontrados]
+    if puertos_faltantes:
+        espejo = obtener_alturas_riometrics(sesion)
+        for k, v in espejo.items():
+            encontrados.setdefault(k, v)
 
     if not encontrados:
         estado_fuente = "ultimo_registro_guardado"
