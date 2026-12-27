@@ -1,0 +1,172 @@
+{
+  "meta": {
+    "app": "Monitor Río Paraguay - Formosa",
+    "actualizado_iso": "2026-12-27T18:27:47.213060-03:00",
+    "actualizado_texto": "Actualizado hoy 27 dic a las 18:27 hs",
+    "fecha_hoy": "2026-12-27",
+    "estado_fuentes": {
+      "prefectura": "ultimo_registro_guardado",
+      "lluvias_ok": true,
+      "oceano_en_vivo": true
+    },
+    "enlace_mapa_inundaciones": "https://sites.research.google/floods/"
+  },
+  "resumen_principal": {
+    "ciudad": "Puerto Formosa",
+    "rio": "Río Paraguay",
+    "altura_actual_m": null,
+    "altura_actual_texto": "—",
+    "variacion_diaria_cm": null,
+    "variacion_texto": "Esperando lectura del puerto",
+    "tendencia_hoy": "estacionado",
+    "estado_nivel": "sin_datos",
+    "estado_etiqueta": "Sin lectura",
+    "estado_color": "#94a3b8",
+    "estado_emoji": "⚪",
+    "frase_pronostico": "Por el momento no pudimos actualizar la altura oficial. Mientras tanto, revisá las lluvias río arriba.",
+    "tendencia_7d_texto": "Estable esta semana",
+    "pico_estimado_7d_m": null,
+    "umbrales": {
+      "atencion_m": 7.0,
+      "alerta_m": 7.8,
+      "evacuacion_m": 8.3,
+      "distancia_alerta_m": null,
+      "distancia_evacuacion_m": null,
+      "texto_alerta": "Marca oficial de Alerta: 7,80 m",
+      "texto_evacuacion": "Marca oficial de Evacuación: 8,30 m"
+    }
+  },
+  "escala_micro_formosa": {
+    "titulo": "¿Cómo viene el río esta semana en Formosa?",
+    "subtitulo": "Altura de los últimos días y estimación para los próximos 7 días",
+    "historial_dias": [],
+    "proyeccion_7d": [],
+    "serie_combinada": [],
+    "nota": "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.",
+    "lluvia_hoy_formosa_mm": 5.7,
+    "lluvia_proxima_semana_formosa_mm": 117.4
+  },
+  "escala_meso_cuenca": {
+    "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
+    "subtitulo": "El agua que cae lejos tarda días o semanas en llegar a Formosa",
+    "presion_lluvias": {
+      "nivel": "alta",
+      "etiqueta": "Alta",
+      "color": "#f97316",
+      "puntaje_visual": 78,
+      "explicacion": "Están cayendo buenas lluvias en Paraguay y se esperan más tormentas en los próximos días. Esa agua irá llegando de a poco hacia Formosa entre 5 y 15 días.",
+      "aviso_destacado": "Se esperan lluvias fuertes cerca de Asunción (llegan en unos 5 días)."
+    },
+    "zonas_lluvia": [
+      {
+        "id": "pantanal",
+        "zona": "Pantanal (Brasil)",
+        "zona_corta": "Pantanal",
+        "etiqueta_llegada": "Tarda ~45 días en llegar",
+        "etiqueta_corta": "Llega en ~45 días",
+        "dias_llegada": 45,
+        "llovio_30d_mm": 143.9,
+        "llovio_7d_mm": 2.8,
+        "llovera_14d_mm": 71.8,
+        "llovera_7d_mm": 13.0,
+        "total_mm": 215.7,
+        "disponible": true
+      },
+      {
+        "id": "norte_py",
+        "zona": "Norte de Paraguay",
+        "zona_corta": "Norte PY",
+        "etiqueta_llegada": "Tarda ~12 días en llegar",
+        "etiqueta_corta": "Llega en ~12 días",
+        "dias_llegada": 12,
+        "llovio_30d_mm": 300.0,
+        "llovio_7d_mm": 2.6,
+        "llovera_14d_mm": 125.5,
+        "llovera_7d_mm": 69.5,
+        "total_mm": 425.5,
+        "disponible": true
+      },
+      {
+        "id": "asuncion",
+        "zona": "Asunción (Paraguay)",
+        "zona_corta": "Asunción",
+        "etiqueta_llegada": "Tarda ~5 días en llegar",
+        "etiqueta_corta": "Llega en ~5 días",
+        "dias_llegada": 5,
+        "llovio_30d_mm": 341.7,
+        "llovio_7d_mm": 12.7,
+        "llovera_14d_mm": 122.9,
+        "llovera_7d_mm": 65.9,
+        "total_mm": 464.6,
+        "disponible": true
+      },
+      {
+        "id": "formosa",
+        "zona": "Formosa (Ciudad)",
+        "zona_corta": "Formosa",
+        "etiqueta_llegada": "Impacto directo hoy",
+        "etiqueta_corta": "Ya está acá",
+        "dias_llegada": 0,
+        "llovio_30d_mm": 217.2,
+        "llovio_7d_mm": 16.3,
+        "llovera_14d_mm": 161.8,
+        "llovera_7d_mm": 117.4,
+        "total_mm": 379.0,
+        "disponible": true
+      }
+    ],
+    "puertos_vecinos": {
+      "pilcomayo": {
+        "nombre": "Puerto Pilcomayo",
+        "altura_m": null,
+        "altura_texto": "—",
+        "variacion_cm": null,
+        "tendencia": "estacionado",
+        "en_vivo": false
+      },
+      "bermejo": {
+        "nombre": "Puerto Bermejo",
+        "altura_m": null,
+        "altura_texto": "—",
+        "variacion_cm": null,
+        "tendencia": "estacionado",
+        "en_vivo": false
+      },
+      "explicacion": "Todavía no hay lecturas recientes de los puertos vecinos."
+    }
+  },
+  "escala_macro_clima": {
+    "titulo": "¿Cómo está el clima global en los próximos meses?",
+    "subtitulo": "El calentamiento del océano Pacífico influye en las lluvias de nuestra región",
+    "el_nino": {
+      "valor_diferencia_c": 3.6,
+      "diferencia_texto": "+3,60 °C",
+      "estado": "fuerte",
+      "etiqueta": "El Niño Fuerte",
+      "color": "#ef4444",
+      "emoji": "🔴",
+      "porcentaje_termometro": 100,
+      "descripcion": "El océano Pacífico está mucho más caliente de lo normal. En los próximos meses pueden darse lluvias más intensas y seguidas en la región.",
+      "actualizado_referencia": "16DEC2026",
+      "en_vivo": true,
+      "escala_marcas": [
+        {
+          "etiqueta": "Calmado",
+          "porcentaje": 44
+        },
+        {
+          "etiqueta": "Débil",
+          "porcentaje": 56
+        },
+        {
+          "etiqueta": "Moderado",
+          "porcentaje": 67
+        },
+        {
+          "etiqueta": "Fuerte",
+          "porcentaje": 82
+        }
+      ]
+    }
+  }
+}
