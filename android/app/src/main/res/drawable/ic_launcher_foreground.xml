@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Marca de nivel superior -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,36 L77,36"
+        android:strokeWidth="2.8"
+        android:strokeColor="#ef4444"
+        android:strokeLineCap="round" />
+    <!-- Onda trasera -->
+    <path
+        android:fillColor="#0284c7"
+        android:fillAlpha="0.55"
+        android:pathData="M24,60 C34,49 46,49 54,57 C62,65 74,64 84,54 L84,78 C84,81 81,84 78,84 L30,84 C27,84 24,81 24,78 Z" />
+    <!-- Onda principal luminosa -->
+    <path
+        android:fillColor="#38bdf8"
+        android:pathData="M24,68 C34,58 46,59 54,66 C62,73 74,72 84,62 L84,78 C84,81 81,84 78,84 L30,84 C27,84 24,81 24,78 Z" />
+    <!-- Línea brillante de superficie -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M26,55 C36,45 47,46 54,53 C62,60 72,59 82,49"
+        android:strokeWidth="4.2"
+        android:strokeColor="#e0f2fe"
+        android:strokeLineCap="round" />
+    <!-- Escala vertical minimalista -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,28 L36,45"
+        android:strokeWidth="2.6"
+        android:strokeColor="#94a3b8"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,28 L39,28 M33,42 L39,42"
+        android:strokeWidth="2.2"
+        android:strokeColor="#94a3b8"
+        android:strokeLineCap="round" />
+</vector>

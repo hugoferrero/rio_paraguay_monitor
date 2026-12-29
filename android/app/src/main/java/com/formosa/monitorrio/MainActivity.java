@@ -26,12 +26,16 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends Activity {
 
     private static final String APP_ASSET_URL = "file:///android_asset/index.html";
-    private static final int DARK_BG_COLOR = Color.parseColor("#0b132b");
+    private static final int DARK_BG_COLOR = Color.parseColor("#080d16");
     private static final String JS_BRIDGE_NAME = "RioNative";
     private static final String USER_AGENT_BROWSER =
             "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
@@ -40,6 +44,12 @@ public class MainActivity extends Activity {
     private static final String[] PREFECTURA_URLS = new String[]{
             "https://contenidosweb.prefecturanaval.gob.ar/alturas/",
             "https://www.prefecturanaval.gob.ar/alturas/"
+    };
+
+    private static final String[][] HISTORICO_URLS = new String[][]{
+            {"formosa", "https://contenidosweb.prefecturanaval.gob.ar/alturas/?page=historico&tiempo=7&id=510"},
+            {"pilcomayo", "https://contenidosweb.prefecturanaval.gob.ar/alturas/?page=historico&tiempo=7&id=490"},
+            {"bermejo", "https://contenidosweb.prefecturanaval.gob.ar/alturas/?page=historico&tiempo=7&id=520"}
     };
 
     private static final int CONNECT_TIMEOUT_MS = 10000;
@@ -113,36 +123,108 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     JSONObject payload = new JSONObject();
+                    ExecutorService pool = Executors.newFixedThreadPool(4);
                     try {
-                        String ultimoError = "Sin respuesta de Prefectura Naval";
-                        boolean exito = false;
-
-                        for (String urlStr : PREFECTURA_URLS) {
-                            if (isDestroyed) {
-                                return;
-                            }
-                            try {
-                                String html = descargarHtml(urlStr);
-                                if (html != null && html.length() > 200) {
-                                    payload.put("ok", true);
-                                    payload.put("url", urlStr);
-                                    payload.put("html", html);
-                                    exito = true;
-                                    break;
+                        Future<JSONObject> tablaFuture = pool.submit(new Callable<JSONObject>() {
+                            @Override
+                            public JSONObject call() {
+                                JSONObject res = new JSONObject();
+                                String ultimoError = "Sin respuesta de Prefectura Naval";
+                                try {
+                                    for (String urlStr : PREFECTURA_URLS) {
+                                        if (isDestroyed) {
+                                            return res;
+                                        }
+                                        try {
+                                            String html = descargarHtml(urlStr);
+                                            if (html != null && html.length() > 200) {
+                                                res.put("ok", true);
+                                                res.put("url", urlStr);
+                                                res.put("html", html);
+                                                return res;
+                                            }
+                                            ultimoError = "Respuesta vacía desde " + urlStr;
+                                        } catch (Exception exc) {
+                                            String msg = exc.getMessage();
+                                            ultimoError = (msg != null && !msg.isEmpty())
+                                                    ? exc.getClass().getSimpleName() + ": " + msg
+                                                    : exc.getClass().getSimpleName();
+                                        }
+                                    }
+                                    res.put("ok", false);
+                                    res.put("error", ultimoError);
+                                } catch (Exception ignored) {
+                                    // Sin acción adicional
                                 }
-                                ultimoError = "Respuesta vacía desde " + urlStr;
-                            } catch (Exception exc) {
-                                String msg = exc.getMessage();
-                                ultimoError = (msg != null && !msg.isEmpty())
-                                        ? exc.getClass().getSimpleName() + ": " + msg
-                                        : exc.getClass().getSimpleName();
+                                return res;
                             }
+                        });
+
+                        Future<?>[] histFutures = new Future<?>[HISTORICO_URLS.length];
+                        for (int i = 0; i < HISTORICO_URLS.length; i++) {
+                            final String clave = HISTORICO_URLS[i][0];
+                            final String histUrl = HISTORICO_URLS[i][1];
+                            histFutures[i] = pool.submit(new Callable<JSONObject>() {
+                                @Override
+                                public JSONObject call() {
+                                    JSONObject h = new JSONObject();
+                                    try {
+                                        h.put("key", clave);
+                                        h.put("url", histUrl);
+                                        if (isDestroyed) {
+                                            h.put("ok", false);
+                                            return h;
+                                        }
+                                        String html = descargarHtml(histUrl);
+                                        if (html != null && html.length() > 150) {
+                                            h.put("ok", true);
+                                            h.put("html", html);
+                                        } else {
+                                            h.put("ok", false);
+                                            h.put("error", "Respuesta vacía");
+                                        }
+                                    } catch (Exception exc) {
+                                        try {
+                                            h.put("ok", false);
+                                            h.put("error", exc.getClass().getSimpleName());
+                                        } catch (Exception ignored) {
+                                            // Sin acción adicional
+                                        }
+                                    }
+                                    return h;
+                                }
+                            });
                         }
 
-                        if (!exito) {
-                            payload.put("ok", false);
-                            payload.put("error", ultimoError);
+                        JSONObject tablaRes = tablaFuture.get();
+                        boolean tablaOk = tablaRes.optBoolean("ok", false);
+                        payload.put("ok", tablaOk);
+                        if (tablaOk) {
+                            payload.put("url", tablaRes.optString("url", ""));
+                            payload.put("html", tablaRes.optString("html", ""));
+                        } else {
+                            payload.put("error", tablaRes.optString("error", "Sin respuesta de Prefectura"));
                         }
+
+                        JSONObject historicosObj = new JSONObject();
+                        for (int i = 0; i < histFutures.length; i++) {
+                            try {
+                                JSONObject hRes = (JSONObject) histFutures[i].get();
+                                if (hRes != null) {
+                                    String clave = hRes.optString("key", "");
+                                    if (!clave.isEmpty()) {
+                                        hRes.remove("key");
+                                        historicosObj.put(clave, hRes);
+                                        if (hRes.optBoolean("ok", false)) {
+                                            payload.put("ok", true);
+                                        }
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                                // Continuar con el resto de puertos
+                            }
+                        }
+                        payload.put("historicos", historicosObj);
                     } catch (Exception exc) {
                         try {
                             payload.put("ok", false);
@@ -151,6 +233,7 @@ public class MainActivity extends Activity {
                             // Sin acción adicional
                         }
                     } finally {
+                        pool.shutdownNow();
                         fetchInProgress.set(false);
                     }
 
