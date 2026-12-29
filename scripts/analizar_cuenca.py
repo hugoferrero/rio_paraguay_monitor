@@ -1479,7 +1479,7 @@ def evaluar_presion_lluvias(zonas_lluvia: List[Dict[str, Any]]) -> Dict[str, Any
         etiqueta = "Alta"
         color = "#f97316"
         resumen = (
-            "Están cayendo buenas lluvias en Paraguay y se esperan más tormentas en los próximos días. "
+            "Lluvias abundantes en Paraguay y se esperan más tormentas en los próximos días. "
             "Esa agua irá llegando de a poco hacia Formosa entre 5 y 15 días."
         )
     elif puntaje >= 45:

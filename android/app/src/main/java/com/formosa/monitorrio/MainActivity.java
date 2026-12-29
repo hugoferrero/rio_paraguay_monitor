@@ -25,11 +25,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends Activity {
@@ -123,105 +122,81 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     JSONObject payload = new JSONObject();
-                    ExecutorService pool = Executors.newFixedThreadPool(4);
+                    Map<String, String> cookieJar = new LinkedHashMap<String, String>();
                     try {
-                        Future<JSONObject> tablaFuture = pool.submit(new Callable<JSONObject>() {
-                            @Override
-                            public JSONObject call() {
-                                JSONObject res = new JSONObject();
-                                String ultimoError = "Sin respuesta de Prefectura Naval";
-                                try {
-                                    for (String urlStr : PREFECTURA_URLS) {
-                                        if (isDestroyed) {
-                                            return res;
-                                        }
-                                        try {
-                                            String html = descargarHtml(urlStr);
-                                            if (html != null && html.length() > 200) {
-                                                res.put("ok", true);
-                                                res.put("url", urlStr);
-                                                res.put("html", html);
-                                                return res;
-                                            }
-                                            ultimoError = "Respuesta vacía desde " + urlStr;
-                                        } catch (Exception exc) {
-                                            String msg = exc.getMessage();
-                                            ultimoError = (msg != null && !msg.isEmpty())
-                                                    ? exc.getClass().getSimpleName() + ": " + msg
-                                                    : exc.getClass().getSimpleName();
-                                        }
-                                    }
-                                    res.put("ok", false);
-                                    res.put("error", ultimoError);
-                                } catch (Exception ignored) {
-                                    // Sin acción adicional
-                                }
-                                return res;
+                        // 1) Descargar primero la tabla principal para obtener cookies de sesión.
+                        boolean tablaOk = false;
+                        String ultimoError = "Sin respuesta de Prefectura Naval";
+                        for (String urlStr : PREFECTURA_URLS) {
+                            if (isDestroyed) {
+                                return;
                             }
-                        });
+                            try {
+                                String html = descargarHtml(urlStr, cookieJar);
+                                if (html != null && html.length() > 200) {
+                                    payload.put("ok", true);
+                                    payload.put("url", urlStr);
+                                    payload.put("html", html);
+                                    tablaOk = true;
+                                    break;
+                                }
+                                ultimoError = "Respuesta vacía desde " + urlStr;
+                            } catch (Exception exc) {
+                                String msg = exc.getMessage();
+                                ultimoError = (msg != null && !msg.isEmpty())
+                                        ? exc.getClass().getSimpleName() + ": " + msg
+                                        : exc.getClass().getSimpleName();
+                            }
+                        }
+                        if (!tablaOk) {
+                            payload.put("ok", false);
+                            payload.put("error", ultimoError);
+                        }
 
-                        Future<?>[] histFutures = new Future<?>[HISTORICO_URLS.length];
+                        // 2) Descargar los 3 históricos en orden usando las cookies de sesión (evita bloqueos por ráfaga).
+                        JSONObject historicosObj = new JSONObject();
                         for (int i = 0; i < HISTORICO_URLS.length; i++) {
+                            if (isDestroyed) {
+                                return;
+                            }
                             final String clave = HISTORICO_URLS[i][0];
                             final String histUrl = HISTORICO_URLS[i][1];
-                            histFutures[i] = pool.submit(new Callable<JSONObject>() {
-                                @Override
-                                public JSONObject call() {
-                                    JSONObject h = new JSONObject();
-                                    try {
-                                        h.put("key", clave);
-                                        h.put("url", histUrl);
-                                        if (isDestroyed) {
-                                            h.put("ok", false);
-                                            return h;
-                                        }
-                                        String html = descargarHtml(histUrl);
-                                        if (html != null && html.length() > 150) {
-                                            h.put("ok", true);
-                                            h.put("html", html);
-                                        } else {
-                                            h.put("ok", false);
-                                            h.put("error", "Respuesta vacía");
-                                        }
-                                    } catch (Exception exc) {
+                            JSONObject h = new JSONObject();
+                            h.put("url", histUrl);
+                            boolean histOk = false;
+                            String histErr = "Respuesta vacía";
+                            for (int intento = 0; intento < 2 && !histOk && !isDestroyed; intento++) {
+                                try {
+                                    if (intento > 0) {
                                         try {
-                                            h.put("ok", false);
-                                            h.put("error", exc.getClass().getSimpleName());
-                                        } catch (Exception ignored) {
-                                            // Sin acción adicional
+                                            Thread.sleep(350);
+                                        } catch (InterruptedException ignored) {
+                                            break;
                                         }
                                     }
-                                    return h;
+                                    String html = descargarHtml(histUrl, cookieJar);
+                                    if (html != null && html.length() > 150) {
+                                        h.put("ok", true);
+                                        h.put("html", html);
+                                        payload.put("ok", true);
+                                        histOk = true;
+                                    } else {
+                                        histErr = "Respuesta vacía";
+                                    }
+                                } catch (Exception exc) {
+                                    String msg = exc.getMessage();
+                                    histErr = (msg != null && !msg.isEmpty()) ? msg : exc.getClass().getSimpleName();
                                 }
-                            });
-                        }
-
-                        JSONObject tablaRes = tablaFuture.get();
-                        boolean tablaOk = tablaRes.optBoolean("ok", false);
-                        payload.put("ok", tablaOk);
-                        if (tablaOk) {
-                            payload.put("url", tablaRes.optString("url", ""));
-                            payload.put("html", tablaRes.optString("html", ""));
-                        } else {
-                            payload.put("error", tablaRes.optString("error", "Sin respuesta de Prefectura"));
-                        }
-
-                        JSONObject historicosObj = new JSONObject();
-                        for (int i = 0; i < histFutures.length; i++) {
+                            }
+                            if (!histOk) {
+                                h.put("ok", false);
+                                h.put("error", histErr);
+                            }
+                            historicosObj.put(clave, h);
                             try {
-                                JSONObject hRes = (JSONObject) histFutures[i].get();
-                                if (hRes != null) {
-                                    String clave = hRes.optString("key", "");
-                                    if (!clave.isEmpty()) {
-                                        hRes.remove("key");
-                                        historicosObj.put(clave, hRes);
-                                        if (hRes.optBoolean("ok", false)) {
-                                            payload.put("ok", true);
-                                        }
-                                    }
-                                }
-                            } catch (Exception ignored) {
-                                // Continuar con el resto de puertos
+                                Thread.sleep(120);
+                            } catch (InterruptedException ignored) {
+                                // Continuar
                             }
                         }
                         payload.put("historicos", historicosObj);
@@ -233,7 +208,6 @@ public class MainActivity extends Activity {
                             // Sin acción adicional
                         }
                     } finally {
-                        pool.shutdownNow();
                         fetchInProgress.set(false);
                     }
 
@@ -243,7 +217,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String descargarHtml(String urlInicial) throws Exception {
+    private String descargarHtml(String urlInicial, Map<String, String> cookieJar) throws Exception {
         String urlActual = urlInicial;
         for (int saltos = 0; saltos < 4; saltos++) {
             HttpURLConnection conn = null;
@@ -263,8 +237,12 @@ public class MainActivity extends Activity {
                 conn.setRequestProperty("Accept-Language", "es-AR,es;q=0.9,en;q=0.7");
                 conn.setRequestProperty("Referer", "https://contenidosweb.prefecturanaval.gob.ar/alturas/");
                 conn.setRequestProperty("Cache-Control", "no-cache");
+                if (cookieJar != null && !cookieJar.isEmpty()) {
+                    conn.setRequestProperty("Cookie", construirHeaderCookie(cookieJar));
+                }
 
                 int code = conn.getResponseCode();
+                guardarCookies(conn, cookieJar);
                 if (code == HttpURLConnection.HTTP_MOVED_PERM
                         || code == HttpURLConnection.HTTP_MOVED_TEMP
                         || code == HttpURLConnection.HTTP_SEE_OTHER
@@ -295,6 +273,47 @@ public class MainActivity extends Activity {
             }
         }
         throw new Exception("Demasiadas redirecciones");
+    }
+
+    private void guardarCookies(HttpURLConnection conn, Map<String, String> cookieJar) {
+        if (conn == null || cookieJar == null) {
+            return;
+        }
+        Map<String, List<String>> headers = conn.getHeaderFields();
+        if (headers == null) {
+            return;
+        }
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey() == null || !entry.getKey().equalsIgnoreCase("Set-Cookie")) {
+                continue;
+            }
+            List<String> values = entry.getValue();
+            if (values == null) {
+                continue;
+            }
+            for (String raw : values) {
+                if (raw == null) {
+                    continue;
+                }
+                int semi = raw.indexOf(';');
+                String pair = semi >= 0 ? raw.substring(0, semi).trim() : raw.trim();
+                int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    cookieJar.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
+                }
+            }
+        }
+    }
+
+    private String construirHeaderCookie(Map<String, String> cookieJar) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : cookieJar.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append("; ");
+            }
+            sb.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        return sb.toString();
     }
 
     private byte[] leerBytesLimitados(InputStream is, int maxBytes) throws Exception {

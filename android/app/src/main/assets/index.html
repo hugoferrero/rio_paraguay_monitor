@@ -836,6 +836,43 @@
         color: var(--accent-sky);
       }
 
+      /* ---------------- Leyenda Google Flood Hub ---------------- */
+      .flood-legend-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 10px;
+      }
+
+      .flood-legend-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 13.5px;
+        line-height: 1.42;
+        color: var(--text-secondary);
+      }
+
+      .flood-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        margin-top: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+      }
+
+      .flood-dot--area {
+        border-radius: 4px;
+        background: linear-gradient(135deg, #60a5fa, #1d4ed8);
+      }
+
+      .flood-legend-item strong {
+        color: var(--text-primary);
+        font-weight: 600;
+      }
+
       .footer {
         padding: 8px 4px 12px;
         text-align: center;
@@ -1323,6 +1360,61 @@
         </a>
       </section>
 
+      <!-- Sección desplegable: Referencias del mapa Google Flood Hub -->
+      <details id="secFloodLegend" class="accordion">
+        <summary>
+          <div class="acc-head-text">
+            <h2 class="acc-title">Referencias del mapa de inundaciones</h2>
+            <p class="acc-subtitle">Qué significa cada color en Google Flood Hub</p>
+          </div>
+          <svg
+            class="acc-chevron"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+        <div class="acc-body">
+          <div class="acc-body-inner">
+            <ul class="flood-legend-list">
+              <li class="flood-legend-item">
+                <span class="flood-dot" style="background: #22c55e"></span>
+                <span><strong>Verde — Normal:</strong> riesgo bajo de inundación; niveles habituales del río.</span>
+              </li>
+              <li class="flood-legend-item">
+                <span class="flood-dot" style="background: #eab308"></span>
+                <span><strong>Amarillo — Advertencia:</strong> riesgo moderado (crecida típica de una vez cada 2 años).</span>
+              </li>
+              <li class="flood-legend-item">
+                <span class="flood-dot" style="background: #f97316"></span>
+                <span><strong>Naranja — Peligro:</strong> riesgo alto (crecida típica de una vez cada 5 años).</span>
+              </li>
+              <li class="flood-legend-item">
+                <span class="flood-dot" style="background: #dc2626"></span>
+                <span><strong>Rojo — Extremo:</strong> riesgo máximo (crecida severa típica de una vez cada 20 años).</span>
+              </li>
+              <li class="flood-legend-item">
+                <span class="flood-dot" style="background: #94a3b8"></span>
+                <span><strong>Gris — Sin datos:</strong> estación sin lectura disponible en este momento.</span>
+              </li>
+              <li class="flood-legend-item">
+                <span class="flood-dot flood-dot--area"></span>
+                <span><strong>Zonas en azul:</strong> probabilidad de que el agua cubra esa área (azul más oscuro = mayor probabilidad).</span>
+              </li>
+            </ul>
+            <p class="card-note">
+              En el mapa, los colores de alerta representan el riesgo estimado por el modelo global de Google Flood Hub y pueden diferir de las marcas oficiales de Prefectura Naval para Puerto Formosa (Alerta 7,80 m · Evacuación 8,30 m).
+            </p>
+          </div>
+        </div>
+      </details>
+
       <footer class="footer">
         <p id="footerWeatherUpdated" class="tabular">
           Lluvias y clima global: esperando sincronización
@@ -1527,6 +1619,51 @@
           return isFinite(parsed) ? parsed : null;
         }
 
+        var MESES_MAP = {
+          ENE: 1,
+          JAN: 1,
+          FEB: 2,
+          MAR: 3,
+          ABR: 4,
+          APR: 4,
+          MAY: 5,
+          JUN: 6,
+          JUL: 7,
+          AGO: 8,
+          AUG: 8,
+          SEP: 9,
+          SET: 9,
+          OCT: 10,
+          NOV: 11,
+          DIC: 12,
+          DEC: 12,
+        };
+
+        // Historial inicial oficial cargado de los registros de Prefectura Naval (dic 2026).
+        // Se usa solo para completar días faltantes; las lecturas nuevas del teléfono siempre tienen prioridad.
+        var SEED_HISTORY = {
+          "2026-12-09": { formosa: 6.37 },
+          "2026-12-10": { formosa: 6.5 },
+          "2026-12-11": { formosa: 6.66, bermejo: 5.85 },
+          "2026-12-12": { formosa: 6.82, bermejo: 5.9 },
+          "2026-12-13": { formosa: 7.0, bermejo: 6.0 },
+          "2026-12-14": { formosa: 7.2, bermejo: 6.34 },
+          "2026-12-15": { formosa: 7.49, pilcomayo: 7.67, bermejo: 6.6 },
+          "2026-12-16": { formosa: 7.7, pilcomayo: 7.86, bermejo: 6.72 },
+          "2026-12-17": { formosa: 7.96, pilcomayo: 8.03, bermejo: 6.9 },
+          "2026-12-18": { formosa: 8.18, pilcomayo: 8.23, bermejo: 7.2 },
+          "2026-12-19": { formosa: 8.58, pilcomayo: 8.57, bermejo: 7.4 },
+          "2026-12-20": { formosa: 8.85, pilcomayo: 8.75, bermejo: 7.68 },
+          "2026-12-21": { formosa: 9.1, pilcomayo: 8.93, bermejo: 7.81 },
+          "2026-12-22": { formosa: 9.34, pilcomayo: 9.06, bermejo: 7.95 },
+          "2026-12-23": { formosa: 9.56, pilcomayo: 9.19, bermejo: 8.07 },
+          "2026-12-24": { formosa: 9.77, pilcomayo: 9.3, bermejo: 8.17 },
+          "2026-12-25": { formosa: 9.95, pilcomayo: 9.36, bermejo: 8.39 },
+          "2026-12-26": { formosa: 10.14, pilcomayo: 9.46, bermejo: 8.41 },
+          "2026-12-27": { formosa: 10.27, pilcomayo: 9.56, bermejo: 8.52 },
+          "2026-12-28": { formosa: 10.39, pilcomayo: 9.61, bermejo: 8.63 },
+        };
+
         function parsePnaDate(raw) {
           var s = String(raw || "").trim();
           // YYYY-MM-DD
@@ -1540,15 +1677,45 @@
               String(Number(mIso[3])).padStart(2, "0")
             );
           }
-          // DD/MM/YYYY o DD/MM/YY
-          var mLat = s.match(/(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?/);
+          // DD-dic-2026 / DD/DEC/26 / DD dic
+          var norm = normalizePnaText(s);
+          var mTxt = norm.match(
+            /\b(\d{1,2})[\s/\-.]+(ENE|JAN|FEB|MAR|ABR|APR|MAY|JUN|JUL|AGO|AUG|SEP|SET|OCT|NOV|DIC|DEC)[A-Z]*(?:[\s/\-.]+(\d{2,4}))?\b/
+          );
+          if (mTxt) {
+            var dTxt = Number(mTxt[1]);
+            var moTxt = MESES_MAP[mTxt[2]];
+            if (dTxt >= 1 && dTxt <= 31 && moTxt) {
+              var arNowTxt = getArgentinaNow().dateIso;
+              var yTxt = mTxt[3]
+                ? Number(mTxt[3].length === 2 ? "20" + mTxt[3] : mTxt[3])
+                : Number(arNowTxt.slice(0, 4));
+              // Si no trae año y el mes es futuro por >2 meses (ej. dic visto en ene), es del año anterior
+              if (!mTxt[3] && moTxt - Number(arNowTxt.slice(5, 7)) > 2) {
+                yTxt -= 1;
+              }
+              return (
+                yTxt +
+                "-" +
+                String(moTxt).padStart(2, "0") +
+                "-" +
+                String(dTxt).padStart(2, "0")
+              );
+            }
+          }
+          // DD/MM/YYYY o DD/MM/YY o DD-MM (tolera fecha pegada a hora cuando hay <br> sin espacio)
+          var mLat = s.match(/(?:^|\D)(\d{1,2})[-/](\d{1,2})(?:[-/](\d{4}|\d{2}))?(?=$|\D|\d{2}:\d{2})/);
           if (mLat) {
             var day = Number(mLat[1]);
             var month = Number(mLat[2]);
             if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+              var arNowLat = getArgentinaNow().dateIso;
               var year = mLat[3]
                 ? Number(mLat[3].length === 2 ? "20" + mLat[3] : mLat[3])
-                : Number(getArgentinaNow().dateIso.slice(0, 4));
+                : Number(arNowLat.slice(0, 4));
+              if (!mLat[3] && month - Number(arNowLat.slice(5, 7)) > 2) {
+                year -= 1;
+              }
               return (
                 year +
                 "-" +
@@ -1562,12 +1729,21 @@
         }
 
         function parsePnaTime(raw) {
-          var m = String(raw || "").match(/(\d{1,2}):(\d{2})/);
-          if (!m) return null;
-          var hh = Number(m[1]);
-          var mm = Number(m[2]);
-          if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
-          return String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+          var s = String(raw || "");
+          var m = s.match(/(\d{1,2}):(\d{2})/);
+          if (m) {
+            var hh = Number(m[1]);
+            var mm = Number(m[2]);
+            if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+              return String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+            }
+          }
+          // Formato Prefectura en "Datos del Puerto": "28/DEC/26 - 1800"
+          var mCompact = s.match(/-\s*([01]\d|2[0-3])([0-5]\d)\b/);
+          if (mCompact) {
+            return mCompact[1] + ":" + mCompact[2];
+          }
+          return null;
         }
 
         function mapPnaColumns(table) {
@@ -1765,9 +1941,22 @@
                   idxState >= 0 && idxState < cellsNorm.length
                     ? cellsNorm[idxState]
                     : rowNorm;
-                if (/\b(CRECE|SUBE)\b/.test(stateText)) trendTxt = "sube";
-                else if (/\bBAJA\b/.test(stateText)) trendTxt = "baja";
-                else if (/\b(ESTAC|ESTACIONADO)\b/.test(stateText)) trendTxt = "estacionado";
+                if (
+                  /\b(CRECE|SUBE)\b/.test(stateText) ||
+                  (idxState >= 0 && /^\s*C\s*$/.test(stateText))
+                ) {
+                  trendTxt = "sube";
+                } else if (
+                  /\bBAJA\b/.test(stateText) ||
+                  (idxState >= 0 && /^\s*B\s*$/.test(stateText))
+                ) {
+                  trendTxt = "baja";
+                } else if (
+                  /\b(ESTAC|ESTACIONADO|ESTACIONARIO)\b/.test(stateText) ||
+                  (idxState >= 0 && /^\s*E\s*$/.test(stateText))
+                ) {
+                  trendTxt = "estacionado";
+                }
 
                 found[target.key] = {
                   altura_m: heightM,
@@ -1781,6 +1970,135 @@
             }
           }
           return found;
+        }
+
+        function extractReadingsFromScripts(doc) {
+          var readings = [];
+          var scripts = doc.querySelectorAll("script");
+          for (var si = 0; si < scripts.length; si++) {
+            var txt = scripts[si].textContent || "";
+            if (!txt || txt.length < 20) continue;
+
+            // 1) Highcharts: [Date.UTC(y, m0, d[, hh, mm]), valor]
+            var reUtc =
+              /\[\s*Date\.UTC\(\s*(\d{4})\s*,\s*(\d{1,2})\s*,\s*(\d{1,2})(?:\s*,\s*(\d{1,2})\s*,\s*(\d{1,2}))?[^)]*\)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\]/g;
+            var mUtc;
+            while ((mUtc = reUtc.exec(txt)) !== null) {
+              var y = Number(mUtc[1]);
+              var mo0 = Number(mUtc[2]);
+              var d = Number(mUtc[3]);
+              var hh = mUtc[4] !== undefined ? Number(mUtc[4]) : 12;
+              var mm = mUtc[5] !== undefined ? Number(mUtc[5]) : 0;
+              var val = parseFloat(mUtc[6]);
+              if (
+                y >= 2000 &&
+                y <= 2100 &&
+                mo0 >= 0 &&
+                mo0 <= 11 &&
+                d >= 1 &&
+                d <= 31 &&
+                isFinite(val) &&
+                val >= -2 &&
+                val <= 16
+              ) {
+                var dIso =
+                  y +
+                  "-" +
+                  String(mo0 + 1).padStart(2, "0") +
+                  "-" +
+                  String(d).padStart(2, "0");
+                var tTxt =
+                  String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+                readings.push({
+                  dateIso: dIso,
+                  timeText: tTxt,
+                  tsMs: arTimestampToMs(dIso, tTxt),
+                  altura_m: Math.round(val * 100) / 100,
+                  tendencia_txt: "",
+                });
+              }
+            }
+
+            // 2) Highcharts / Flot: [epochMs, valor]
+            var reEpoch = /\[\s*(1\d{12})\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\]/g;
+            var mEp;
+            while ((mEp = reEpoch.exec(txt)) !== null) {
+              var ep = Number(mEp[1]);
+              var vEp = parseFloat(mEp[2]);
+              if (ep > 1500000000000 && ep < 2200000000000 && isFinite(vEp) && vEp >= -2 && vEp <= 16) {
+                var dt = new Date(ep - 3 * 3600000);
+                var dEp =
+                  dt.getUTCFullYear() +
+                  "-" +
+                  String(dt.getUTCMonth() + 1).padStart(2, "0") +
+                  "-" +
+                  String(dt.getUTCDate()).padStart(2, "0");
+                var tEp =
+                  String(dt.getUTCHours()).padStart(2, "0") +
+                  ":" +
+                  String(dt.getUTCMinutes()).padStart(2, "0");
+                readings.push({
+                  dateIso: dEp,
+                  timeText: tEp,
+                  tsMs: ep,
+                  altura_m: Math.round(vEp * 100) / 100,
+                  tendencia_txt: "",
+                });
+              }
+            }
+
+            // 3) Highcharts / Chart.js: categories/labels + data en paralelo
+            if (readings.length === 0) {
+              var mCats = txt.match(/(?:categories|labels)\s*:\s*\[([^\]]+)\]/);
+              var mData = txt.match(/data\s*:\s*\[([^\]]+)\]/);
+              if (mCats && mData) {
+                var catItems = mCats[1].match(/["']([^"']+)["']/g) || [];
+                var dataItems = mData[1].split(",");
+                var count = Math.min(catItems.length, dataItems.length);
+                if (count >= 2) {
+                  for (var ci = 0; ci < count; ci++) {
+                    var rawCat = catItems[ci].replace(/^["']|["']$/g, "").trim();
+                    var dCat = parsePnaDate(rawCat);
+                    var vCat = parsePnaNumber(dataItems[ci]);
+                    if (dCat && vCat !== null && vCat >= -2 && vCat <= 16) {
+                      var tCat = parsePnaTime(rawCat) || "";
+                      readings.push({
+                        dateIso: dCat,
+                        timeText: tCat,
+                        tsMs: arTimestampToMs(dCat, tCat || "12:00"),
+                        altura_m: Math.round(vCat * 100) / 100,
+                        tendencia_txt: "",
+                      });
+                    }
+                  }
+                }
+              }
+            }
+
+            // 4) Objetos JSON embebidos con fecha + altura/registro/valor
+            if (readings.length === 0) {
+              var reObj =
+                /\{\s*["']?(?:fecha|date|x)["']?\s*:\s*["']([^"']{5,25})["'][^{}]{0,120}?["']?(?:altura|registro|nivel|valor|value|y)["']?\s*:\s*["']?([-+]?\d+(?:[.,]\d+)?)["']?/gi;
+              var mObj;
+              while ((mObj = reObj.exec(txt)) !== null) {
+                var dObj = parsePnaDate(mObj[1]);
+                var vObj = parsePnaNumber(mObj[2]);
+                if (dObj && vObj !== null && vObj >= -2 && vObj <= 16) {
+                  var tObj = parsePnaTime(mObj[1]) || "";
+                  readings.push({
+                    dateIso: dObj,
+                    timeText: tObj,
+                    tsMs: arTimestampToMs(dObj, tObj || "12:00"),
+                    altura_m: Math.round(vObj * 100) / 100,
+                    tendencia_txt: "",
+                  });
+                }
+              }
+            }
+
+            if (readings.length >= 2) break;
+          }
+          return readings;
         }
 
         function parsePrefecturaHistoricoHtml(html) {
@@ -1799,7 +2117,7 @@
             var colHeight = -1;
             var colState = -1;
 
-            for (var hr = 0; hr < Math.min(rows.length, 3); hr++) {
+            for (var hr = 0; hr < Math.min(rows.length, 4); hr++) {
               var hCells = rows[hr].querySelectorAll("th, td");
               var hTexts = [];
               for (var hc = 0; hc < hCells.length; hc++) {
@@ -1822,6 +2140,9 @@
                 else if (
                   ht.indexOf("ALERTA") === -1 &&
                   ht.indexOf("EVAC") === -1 &&
+                  ht.indexOf("VARIAC") === -1 &&
+                  ht.indexOf("DIF") === -1 &&
+                  ht.indexOf("ANTERIOR") === -1 &&
                   (ht.indexOf("REGISTRO") !== -1 ||
                     ht.indexOf("ALTURA") !== -1 ||
                     ht.indexOf("NIVEL") !== -1 ||
@@ -1835,8 +2156,9 @@
             }
 
             for (var ri = 0; ri < rows.length; ri++) {
-              var tds = rows[ri].querySelectorAll("td");
+              var tds = rows[ri].querySelectorAll("td, th");
               if (tds.length < 2) continue;
+              // Saltar filas puramente de encabezado (sin fecha)
               var vals = [];
               for (var ci = 0; ci < tds.length; ci++) {
                 vals.push((tds[ci].textContent || "").replace(/\s+/g, " ").trim());
@@ -1855,6 +2177,8 @@
                     break;
                   }
                 }
+              } else if (!tTxt && colDate >= 0 && colDate < vals.length) {
+                tTxt = parsePnaTime(vals[colDate]);
               }
               if (!dIso) continue;
               if (!tTxt) {
@@ -1889,9 +2213,10 @@
               var trend = "";
               if (colState >= 0 && colState < vals.length) {
                 var sn = normalizePnaText(vals[colState]);
-                if (/\b(CRECE|SUBE)\b/.test(sn)) trend = "sube";
-                else if (/\bBAJA\b/.test(sn)) trend = "baja";
-                else if (/\b(ESTAC|ESTACIONADO)\b/.test(sn)) trend = "estacionado";
+                if (/\b(CRECE|SUBE|C)\b/.test(sn)) trend = "sube";
+                else if (/\b(BAJA|B)\b/.test(sn)) trend = "baja";
+                else if (/\b(ESTAC|ESTACIONADO|ESTACIONARIO|E)\b/.test(sn))
+                  trend = "estacionado";
               }
 
               readings.push({
@@ -1901,6 +2226,14 @@
                 altura_m: hVal,
                 tendencia_txt: trend,
               });
+            }
+          }
+
+          // Si la tabla HTML no tenía registros (ej. gráfico Highcharts o JS embebido), buscar en <script>
+          if (readings.length < 2) {
+            var scriptReadings = extractReadingsFromScripts(doc);
+            if (scriptReadings.length > readings.length) {
+              readings = scriptReadings;
             }
           }
 
@@ -1965,10 +2298,43 @@
           };
         }
 
-        function updateLocalHistoryFromParsed(ports, parsedHist) {
-          var hist = loadJson(STORAGE_KEY_LOCAL_HIST);
-          if (!hist || typeof hist !== "object") hist = {};
+        function mergeSeedIntoHistory(hist) {
+          var out = hist && typeof hist === "object" ? hist : {};
+          Object.keys(SEED_HISTORY).forEach(function (dIso) {
+            if (!out[dIso]) out[dIso] = {};
+            var row = SEED_HISTORY[dIso];
+            ["formosa", "pilcomayo", "bermejo"].forEach(function (key) {
+              if (
+                typeof out[dIso][key] !== "number" &&
+                typeof row[key] === "number"
+              ) {
+                out[dIso][key] = row[key];
+              }
+            });
+          });
+          return out;
+        }
 
+        function trimHistory30d(hist) {
+          var dates = Object.keys(hist || {}).sort();
+          if (dates.length <= 30) return hist;
+          var trimmed = {};
+          dates.slice(dates.length - 30).forEach(function (d) {
+            trimmed[d] = hist[d];
+          });
+          return trimmed;
+        }
+
+        function ensureSeededHistory() {
+          var raw = loadJson(STORAGE_KEY_LOCAL_HIST);
+          var hist = mergeSeedIntoHistory(raw);
+          hist = trimHistory30d(hist);
+          saveJson(STORAGE_KEY_LOCAL_HIST, hist);
+          return hist;
+        }
+
+        function updateLocalHistoryFromParsed(ports, parsedHist) {
+          var hist = mergeSeedIntoHistory(loadJson(STORAGE_KEY_LOCAL_HIST));
           var todayIso = getArgentinaNow().dateIso;
 
           // Guardar registros diarios reales descargados de los históricos de Prefectura
@@ -1987,15 +2353,8 @@
             }
           });
 
-          // Mantener últimos 30 días
-          var dates = Object.keys(hist).sort();
-          if (dates.length > 30) {
-            var trimmed = {};
-            dates.slice(dates.length - 30).forEach(function (d) {
-              trimmed[d] = hist[d];
-            });
-            hist = trimmed;
-          }
+          // Mantener ventana deslizante de los últimos 30 días
+          hist = trimHistory30d(hist);
           saveJson(STORAGE_KEY_LOCAL_HIST, hist);
           return hist;
         }
@@ -2177,7 +2536,7 @@
 
           var lp = livePayload.ports || {};
           var lh = livePayload.historicos || {};
-          var localHist = loadJson(STORAGE_KEY_LOCAL_HIST) || {};
+          var localHist = ensureSeededHistory();
           var todayIso = getArgentinaNow().dateIso;
 
           data.meta = data.meta || {};
@@ -2217,7 +2576,7 @@
               bestDateIso = latestHist.dateIso;
               bestTime = latestHist.timeText;
               bestTsMs = latestHist.tsMs;
-              bestTrend = latestHist.tendencia_txt || bestTrend;
+              bestTrend = bestTrend || latestHist.tendencia_txt || "";
             }
             if (bestAlt === null) return null;
 
@@ -2228,12 +2587,14 @@
                   ? main.variacion_cm
                   : null;
 
+            // Priorizar la columna "Estado" oficial publicada por Prefectura Naval;
+            // usar la variación de 24 h solo si esa columna no vino en la página.
             var tend = "estacionado";
-            if (varCm !== null) {
+            if (bestTrend) {
+              tend = bestTrend;
+            } else if (varCm !== null) {
               if (varCm >= 2) tend = "sube";
               else if (varCm <= -2) tend = "baja";
-            } else if (bestTrend) {
-              tend = bestTrend;
             }
 
             return {
@@ -2254,8 +2615,42 @@
           var pilObj = resolvePort("pilcomayo", "Puerto Pilcomayo");
           var berObj = resolvePort("bermejo", "Puerto Bermejo");
 
-          if (pilObj) data.escala_meso_cuenca.puertos_vecinos.pilcomayo = pilObj;
-          if (berObj) data.escala_meso_cuenca.puertos_vecinos.bermejo = berObj;
+          if (pilObj) {
+            data.escala_meso_cuenca.puertos_vecinos.pilcomayo = pilObj;
+          } else {
+            var pilSeed = getDailySeriesForPort("pilcomayo", localHist, livePayload);
+            if (pilSeed.length) {
+              data.escala_meso_cuenca.puertos_vecinos.pilcomayo =
+                data.escala_meso_cuenca.puertos_vecinos.pilcomayo || {
+                  nombre: "Puerto Pilcomayo",
+                };
+              data.escala_meso_cuenca.puertos_vecinos.pilcomayo.serie_diaria = pilSeed;
+            }
+          }
+          if (berObj) {
+            data.escala_meso_cuenca.puertos_vecinos.bermejo = berObj;
+          } else {
+            var berSeed = getDailySeriesForPort("bermejo", localHist, livePayload);
+            if (berSeed.length) {
+              data.escala_meso_cuenca.puertos_vecinos.bermejo =
+                data.escala_meso_cuenca.puertos_vecinos.bermejo || {
+                  nombre: "Puerto Bermejo",
+                };
+              data.escala_meso_cuenca.puertos_vecinos.bermejo.serie_diaria = berSeed;
+            }
+          }
+          if (!formosaObj) {
+            var fSeed = getDailySeriesForPort("formosa", localHist, livePayload);
+            if (fSeed.length) {
+              data.escala_micro_formosa.historial_dias = fSeed;
+              if (
+                !Array.isArray(data.escala_micro_formosa.serie_combinada) ||
+                data.escala_micro_formosa.serie_combinada.length < fSeed.length
+              ) {
+                data.escala_micro_formosa.serie_combinada = fSeed.slice(-7);
+              }
+            }
+          }
 
           if (pilObj || berObj) {
             var np = [];
@@ -2589,14 +2984,16 @@
               : null;
           el("heroHeight").textContent = alt !== null ? formatMeters(alt) : "—";
 
-          // Estado + tendencia combinada ("Evacuación crece" / "Alerta baja" / "Normal estable")
+          // Estado (por altura vs marcas oficiales) + columna "Estado" de Prefectura
           var sem = classifyLevel(alt);
           var tendWord =
             resumen.tendencia_hoy === "sube"
               ? " crece"
               : resumen.tendencia_hoy === "baja"
                 ? " baja"
-                : "";
+                : resumen.tendencia_hoy === "estacionado"
+                  ? " estacionado"
+                  : "";
           var pill = el("statePill");
           pill.style.background = sem.bg;
           pill.style.borderColor = sem.border;
@@ -2693,17 +3090,15 @@
 
           el("pilHeight").textContent =
             typeof pil.altura_m === "number" ? formatMeters(pil.altura_m) + " m" : "—";
-          el("pilMeta").textContent = formatNeighborMeta(
-            pil,
-            "Río Paraguay · 115 km río arriba"
-          );
+          el("pilMeta").textContent =
+            formatNeighborMeta(pil, "Río Paraguay · 115 km río arriba") +
+            " · Alerta 5,35 · Evac. 6,00 m";
 
           el("berHeight").textContent =
             typeof ber.altura_m === "number" ? formatMeters(ber.altura_m) + " m" : "—";
-          el("berMeta").textContent = formatNeighborMeta(
-            ber,
-            "Río Paraguay · Aguas abajo"
-          );
+          el("berMeta").textContent =
+            formatNeighborMeta(ber, "Río Paraguay · Aguas abajo") +
+            " · Alerta 6,50 · Evac. 7,00 m";
 
           el("neighborsDesc").textContent = safeText(
             vecinos.explicacion,
@@ -2867,12 +3262,12 @@
           empty.classList.remove("visible");
 
           var noteEl = el("microNote");
-          if (state.microMode === "historial" && points.length < 3) {
+          if (state.microMode === "historial" && points.length === 1) {
             noteEl.textContent =
-              "Todavía hay " +
-              points.length +
-              (points.length === 1 ? " día registrado" : " días registrados") +
-              ". La curva se completa con el historial oficial de Prefectura y los días que abras la app.";
+              "Por ahora solo contamos con la lectura de hoy. A medida que Prefectura publique el historial o abras la app cada día, la curva se irá completando.";
+          } else if (state.microMode === "historial" && points.length === 2) {
+            noteEl.textContent =
+              "Mostramos los 2 últimos días disponibles. La curva se irá completando con los próximos registros.";
           } else {
             noteEl.textContent =
               "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.";
@@ -3404,13 +3799,17 @@
 
         function init() {
           bindEvents();
+          ensureSeededHistory();
           state.livePorts = loadJson(STORAGE_KEY_LIVE_PORTS);
           var cached = loadJson(STORAGE_KEY_CACHE);
           if (cached) {
             renderDashboard(
               state.livePorts
                 ? applyLivePortsToDashboard(cached, state.livePorts)
-                : cached
+                : applyLivePortsToDashboard(cached, {
+                    ports: {},
+                    historicos: {},
+                  })
             );
           } else {
             renderReferenceGauge(null);
