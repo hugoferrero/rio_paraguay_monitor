@@ -2348,8 +2348,18 @@
             }
             if (ports && ports[key] && typeof ports[key].altura_m === "number") {
               var dKey = ports[key].dateIso || todayIso;
-              if (!hist[dKey]) hist[dKey] = {};
-              hist[dKey][key] = ports[key].altura_m;
+              var mainTs = ports[key].tsMs || 0;
+              var histLatest = hObj && hObj.latest ? hObj.latest : null;
+              var histIsNewerSameDay =
+                histLatest &&
+                histLatest.dateIso === dKey &&
+                histLatest.tsMs &&
+                mainTs &&
+                histLatest.tsMs > mainTs;
+              if (!histIsNewerSameDay) {
+                if (!hist[dKey]) hist[dKey] = {};
+                hist[dKey][key] = ports[key].altura_m;
+              }
             }
           });
 
@@ -2471,7 +2481,7 @@
           return points;
         }
 
-        function getDailySeriesForPort(key, localHist, livePayload) {
+        function getDailySeriesForPort(key, localHist, livePayload, latestOverride) {
           var todayIso = getArgentinaNow().dateIso;
           var byDate = {};
           Object.keys(localHist || {})
@@ -2495,6 +2505,14 @@
             Array.isArray(livePayload.historicos[key].daily)
           ) {
             livePayload.historicos[key].daily.forEach(function (pt) {
+              // No pisar el día actual con una lectura anterior si el último reporte ya está más actualizado
+              if (
+                latestOverride &&
+                pt.fecha === latestOverride.dateIso &&
+                typeof latestOverride.altura_m === "number"
+              ) {
+                return;
+              }
               byDate[pt.fecha] = {
                 fecha: pt.fecha,
                 etiqueta_dia:
@@ -2506,6 +2524,24 @@
                 tipo: "real",
               };
             });
+          }
+          // Asegurar que el punto más reciente del gráfico coincida exactamente con el último reporte
+          if (
+            latestOverride &&
+            latestOverride.dateIso &&
+            typeof latestOverride.altura_m === "number"
+          ) {
+            var ovDate = latestOverride.dateIso;
+            byDate[ovDate] = {
+              fecha: ovDate,
+              etiqueta_dia:
+                ovDate === todayIso ? "Hoy" : formatShortDayFromIso(ovDate),
+              etiqueta_fecha:
+                formatLongDateFromIso(ovDate) +
+                (latestOverride.timeText ? " · " + latestOverride.timeText + " hs" : ""),
+              altura_m: latestOverride.altura_m,
+              tipo: "real",
+            };
           }
           return Object.keys(byDate)
             .sort()
@@ -2607,7 +2643,11 @@
               timeText: bestTime,
               tsMs: bestTsMs,
               en_vivo: true,
-              serie_diaria: getDailySeriesForPort(key, localHist, livePayload),
+              serie_diaria: getDailySeriesForPort(key, localHist, livePayload, {
+                dateIso: bestDateIso || todayIso,
+                timeText: bestTime || "",
+                altura_m: bestAlt,
+              }),
             };
           }
 
