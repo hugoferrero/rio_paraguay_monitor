@@ -1,8 +1,8 @@
 {
   "meta": {
     "app": "Monitor Río Paraguay - Formosa",
-    "actualizado_iso": "2026-12-29T07:39:40.544499-03:00",
-    "actualizado_texto": "Actualizado hoy 29 dic a las 07:39 hs",
+    "actualizado_iso": "2026-12-29T16:46:58.350374-03:00",
+    "actualizado_texto": "Actualizado hoy 29 dic a las 16:46 hs",
     "fecha_hoy": "2026-12-29",
     "estado_fuentes": {
       "prefectura": "ultimo_registro_guardado",
@@ -43,8 +43,8 @@
     "proyeccion_7d": [],
     "serie_combinada": [],
     "nota": "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.",
-    "lluvia_hoy_formosa_mm": 7.8,
-    "lluvia_proxima_semana_formosa_mm": 59.7
+    "lluvia_hoy_formosa_mm": 13.8,
+    "lluvia_proxima_semana_formosa_mm": 91.9
   },
   "escala_meso_cuenca": {
     "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
@@ -53,7 +53,7 @@
       "nivel": "muy_alta",
       "etiqueta": "Muy Alta",
       "color": "#ef4444",
-      "puntaje_visual": 89,
+      "puntaje_visual": 94,
       "explicacion": "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua.",
       "aviso_destacado": "Se esperan lluvias fuertes cerca de Asunción (llegan en unos 5 días)."
     },
@@ -67,9 +67,9 @@
         "dias_llegada": 45,
         "llovio_30d_mm": 146.4,
         "llovio_7d_mm": 8.7,
-        "llovera_14d_mm": 103.1,
-        "llovera_7d_mm": 23.3,
-        "total_mm": 249.5,
+        "llovera_14d_mm": 74.9,
+        "llovera_7d_mm": 37.1,
+        "total_mm": 221.3,
         "disponible": true
       },
       {
@@ -81,9 +81,9 @@
         "dias_llegada": 12,
         "llovio_30d_mm": 321.5,
         "llovio_7d_mm": 28.9,
-        "llovera_14d_mm": 152.5,
-        "llovera_7d_mm": 64.3,
-        "total_mm": 474.0,
+        "llovera_14d_mm": 148.9,
+        "llovera_7d_mm": 64.9,
+        "total_mm": 470.4,
         "disponible": true
       },
       {
@@ -95,9 +95,9 @@
         "dias_llegada": 5,
         "llovio_30d_mm": 346.6,
         "llovio_7d_mm": 30.7,
-        "llovera_14d_mm": 120.9,
-        "llovera_7d_mm": 77.1,
-        "total_mm": 467.5,
+        "llovera_14d_mm": 110.3,
+        "llovera_7d_mm": 73.1,
+        "total_mm": 456.9,
         "disponible": true
       },
       {
@@ -109,9 +109,9 @@
         "dias_llegada": 0,
         "llovio_30d_mm": 207.2,
         "llovio_7d_mm": 44.0,
-        "llovera_14d_mm": 109.5,
-        "llovera_7d_mm": 59.7,
-        "total_mm": 316.7,
+        "llovera_14d_mm": 143.9,
+        "llovera_7d_mm": 91.9,
+        "total_mm": 351.1,
         "disponible": true
       }
     ],
