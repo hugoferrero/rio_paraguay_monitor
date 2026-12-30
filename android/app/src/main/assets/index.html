@@ -638,25 +638,202 @@
         gap: 6px 16px;
       }
 
-      /* ---------------- Puertos vecinos con gráficos ---------------- */
-      .neighbors-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 14px;
+      /* ---------------- Mapa interactivo del río y estación activa ---------------- */
+      .basin-map-card {
+        position: relative;
+        background: radial-gradient(
+            circle at 52% 28%,
+            rgba(14, 165, 233, 0.08),
+            rgba(15, 23, 42, 0.45) 68%
+          ),
+          #0a101b;
+        border: 1px solid var(--border-subtle);
+        border-radius: 16px;
+        padding: 10px 10px 6px;
+        margin-bottom: 12px;
+        overflow: hidden;
       }
 
-      @media (min-width: 820px) {
-        .neighbors-grid {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+      .basin-map-hint {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+        padding: 0 4px 6px;
+      }
+
+      .basin-map-compass {
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #7dd3fc;
+        background: rgba(56, 189, 248, 0.12);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        border-radius: 999px;
+        padding: 2px 7px;
+      }
+
+      .basin-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 360px;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .basin-pin {
+        cursor: pointer;
+        outline: none;
+      }
+
+      .basin-pin-hit {
+        fill: transparent;
+      }
+
+      .basin-pin-ring {
+        fill: none;
+        stroke-width: 2;
+        opacity: 0;
+        transition: opacity 0.2s ease, r 0.2s ease;
+      }
+
+      .basin-pin.is-active .basin-pin-ring {
+        opacity: 0.9;
+      }
+
+      .basin-pin.is-formosa .basin-pin-ring {
+        opacity: 0.55;
+        animation: formosaPulse 2.6s ease-in-out infinite;
+      }
+
+      @keyframes formosaPulse {
+        0%, 100% { opacity: 0.35; transform: scale(1); }
+        50% { opacity: 0.8; transform: scale(1.18); }
+      }
+
+      .basin-pin.is-formosa .basin-pin-ring-group {
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+
+      .basin-pin-dot {
+        transition: transform 0.18s ease, r 0.18s ease;
+      }
+
+      .basin-pin-label-bg {
+        fill: rgba(8, 13, 22, 0.82);
+        stroke: rgba(148, 163, 184, 0.22);
+        stroke-width: 1;
+        transition: stroke 0.2s ease, fill 0.2s ease;
+      }
+
+      .basin-pin.is-active .basin-pin-label-bg {
+        fill: rgba(12, 24, 41, 0.95);
+        stroke: rgba(56, 189, 248, 0.65);
+      }
+
+      .basin-pin.is-formosa .basin-pin-label-bg {
+        fill: rgba(8, 47, 73, 0.92);
+        stroke: rgba(34, 211, 238, 0.72);
+      }
+
+      .basin-pin-name {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 11.5px;
+        font-weight: 700;
+        fill: #e2e8f0;
+      }
+
+      .basin-pin-sub {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 10.5px;
+        font-weight: 600;
+        fill: #7dd3fc;
+      }
+
+      .basin-pin.is-formosa .basin-pin-sub {
+        fill: #67e8f9;
+      }
+
+      .basin-geo-label {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        fill: rgba(148, 163, 184, 0.26);
+        pointer-events: none;
+      }
+
+      .basin-trib-label {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 9px;
+        font-weight: 600;
+        font-style: italic;
+        fill: rgba(125, 211, 252, 0.42);
+        pointer-events: none;
+      }
+
+      .station-chips {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      @media (min-width: 560px) {
+        .station-chips {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
         }
       }
 
-      .neighbor-panel {
+      .station-chip {
+        appearance: none;
+        border: 1px solid var(--border-subtle);
+        background: var(--surface-soft);
+        color: var(--text-secondary);
+        border-radius: 12px;
+        padding: 8px 10px;
+        text-align: left;
+        cursor: pointer;
+        font-family: inherit;
+        transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+        min-height: 44px;
+      }
+
+      .station-chip:hover {
+        border-color: rgba(125, 211, 252, 0.4);
+      }
+
+      .station-chip.active {
+        background: rgba(14, 116, 144, 0.22);
+        border-color: rgba(56, 189, 248, 0.72);
+        color: var(--text-primary);
+      }
+
+      .station-chip-name {
+        display: block;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+
+      .station-chip-val {
+        display: block;
+        font-size: 11px;
+        color: #7dd3fc;
+        margin-top: 2px;
+      }
+
+      .station-detail-card {
         background: var(--surface-soft);
         border: 1px solid var(--border-subtle);
         border-radius: 14px;
         padding: 14px;
         min-width: 0;
+        transition: opacity 0.2s ease;
       }
 
       .neighbor-head {
@@ -664,26 +841,60 @@
         align-items: baseline;
         justify-content: space-between;
         gap: 10px;
-        margin-bottom: 4px;
+        margin-bottom: 3px;
       }
 
       .neighbor-name {
         margin: 0;
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 700;
         color: var(--text-primary);
       }
 
+      .neighbor-country {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
       .neighbor-height {
-        font-size: 1.35rem;
+        font-size: 1.4rem;
         font-weight: 700;
         color: var(--text-primary);
         white-space: nowrap;
       }
 
+      .neighbor-subtitle {
+        margin: 0 0 2px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #7dd3fc;
+      }
+
       .neighbor-meta {
         margin: 0 0 10px;
-        font-size: 12.5px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .neighbor-chart-box {
+        position: relative;
+        height: 205px;
+        width: 100%;
+      }
+
+      .neighbor-desc {
+        margin: 12px 0 0;
+        padding-top: 10px;
+        border-top: 1px solid var(--border-subtle);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+      }
+
+      .neighbor-source-note {
+        margin: 6px 0 0;
+        font-size: 11px;
         color: var(--text-muted);
       }
 
@@ -1128,13 +1339,13 @@
         </div>
       </details>
 
-      <!-- Sección desplegable: Puertos vecinos con gráficos evolutivos -->
+      <!-- Sección desplegable: Mapa interactivo del Río Paraguay -->
       <details id="secNeighbors" class="accordion">
         <summary>
           <div class="acc-head-text">
-            <h2 class="acc-title">Puertos vecinos (Pilcomayo y Bermejo)</h2>
+            <h2 class="acc-title">Mapa del río y estaciones</h2>
             <p id="neighborsSummary" class="acc-subtitle tabular">
-              Tocá para ver la evolución de los últimos 7 días
+              Tocá un punto del mapa para ver su evolución
             </p>
           </div>
           <svg
@@ -1152,43 +1363,240 @@
         </summary>
         <div class="acc-body">
           <div class="acc-body-inner">
-            <div class="neighbors-grid">
-              <div class="neighbor-panel">
-                <div class="neighbor-head">
-                  <h3 class="neighbor-name">Puerto Pilcomayo</h3>
-                  <span id="pilHeight" class="neighbor-height tabular">—</span>
-                </div>
-                <p id="pilMeta" class="neighbor-meta tabular">
-                  Río Paraguay · 115 km río arriba
-                </p>
-                <div class="chart-box-sm">
-                  <canvas id="chartPilcomayo"></canvas>
-                  <div id="pilEmpty" class="chart-empty">
-                    Esperando historial de Puerto Pilcomayo (Prefectura).
-                  </div>
-                </div>
+            <div class="basin-map-card">
+              <div class="basin-map-hint">
+                <span>Tocá un punto para ver su gráfico · Flujo norte → sur</span>
+                <span class="basin-map-compass">↑ N</span>
               </div>
 
-              <div class="neighbor-panel">
-                <div class="neighbor-head">
-                  <h3 class="neighbor-name">Puerto Bermejo</h3>
-                  <span id="berHeight" class="neighbor-height tabular">—</span>
-                </div>
-                <p id="berMeta" class="neighbor-meta tabular">
-                  Río Paraguay · Aguas abajo
-                </p>
-                <div class="chart-box-sm">
-                  <canvas id="chartBermejo"></canvas>
-                  <div id="berEmpty" class="chart-empty">
-                    Esperando historial de Puerto Bermejo (Prefectura).
-                  </div>
-                </div>
-              </div>
+              <svg
+                class="basin-svg"
+                viewBox="0 0 360 360"
+                role="img"
+                aria-label="Mapa interactivo del Río Paraguay de norte a sur con las estaciones Ladário, Porto Murtinho, Puerto Pilcomayo, Formosa y Puerto Bermejo"
+              >
+                <defs>
+                  <linearGradient id="riverFlowGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.78" />
+                    <stop offset="55%" stop-color="#0ea5e9" stop-opacity="0.95" />
+                    <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.88" />
+                  </linearGradient>
+                  <filter id="riverGlow" x="-30%" y="-10%" width="160%" height="120%">
+                    <feGaussianBlur stdDeviation="4.5" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+
+                <!-- Sutil grilla de fondo -->
+                <g stroke="rgba(148,163,184,0.06)" stroke-width="1">
+                  <line x1="20" y1="72" x2="340" y2="72" />
+                  <line x1="20" y1="144" x2="340" y2="144" />
+                  <line x1="20" y1="216" x2="340" y2="216" />
+                  <line x1="20" y1="288" x2="340" y2="288" />
+                </g>
+
+                <!-- Límites geográficos sutiles (referencia visual) -->
+                <path
+                  d="M 18 134 C 85 128, 138 118, 180 120 C 230 122, 275 110, 342 126"
+                  fill="none"
+                  stroke="rgba(148,163,184,0.16)"
+                  stroke-width="1"
+                  stroke-dasharray="4 5"
+                />
+                <path
+                  d="M 18 188 C 78 192, 136 202, 190 212 C 242 222, 290 232, 342 246"
+                  fill="none"
+                  stroke="rgba(148,163,184,0.16)"
+                  stroke-width="1"
+                  stroke-dasharray="4 5"
+                />
+
+                <!-- Etiquetas de países -->
+                <text x="26" y="42" class="basin-geo-label">BRASIL</text>
+                <text x="266" y="168" class="basin-geo-label">PARAGUAY</text>
+                <text x="26" y="290" class="basin-geo-label">ARGENTINA</text>
+
+                <!-- Afluentes oeste: Pilcomayo y Bermejo -->
+                <path
+                  d="M 16 172 C 74 182, 128 198, 188 208"
+                  fill="none"
+                  stroke="rgba(56,189,248,0.28)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+                <text x="30" y="167" class="basin-trib-label">Río Pilcomayo</text>
+
+                <path
+                  d="M 18 286 C 58 296, 94 309, 128 320"
+                  fill="none"
+                  stroke="rgba(167,139,250,0.32)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+                <text x="24" y="314" class="basin-trib-label">Río Bermejo</text>
+
+                <!-- Halo y trazo principal del Río Paraguay (norte -> sur) -->
+                <path
+                  d="M 196 14 C 202 30, 198 44, 196 52 C 192 78, 174 92, 180 120 C 186 148, 206 168, 196 196 C 194 202, 192 206, 188 212 C 176 232, 166 250, 152 268 C 140 284, 134 302, 128 320 C 124 334, 122 344, 118 354"
+                  fill="none"
+                  stroke="rgba(56,189,248,0.18)"
+                  stroke-width="11"
+                  stroke-linecap="round"
+                  filter="url(#riverGlow)"
+                />
+                <path
+                  d="M 196 14 C 202 30, 198 44, 196 52 C 192 78, 174 92, 180 120 C 186 148, 206 168, 196 196 C 194 202, 192 206, 188 212 C 176 232, 166 250, 152 268 C 140 284, 134 302, 128 320 C 124 334, 122 344, 118 354"
+                  fill="none"
+                  stroke="url(#riverFlowGrad)"
+                  stroke-width="4"
+                  stroke-linecap="round"
+                />
+
+                <!-- Pequeñas flechas de dirección de corriente hacia el sur -->
+                <g fill="none" stroke="rgba(224,242,254,0.65)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M 183 84 L 185 90 L 190 85" />
+                  <path d="M 193 158 L 197 164 L 201 158" />
+                  <path d="M 167 236 L 166 243 L 173 241" />
+                  <path d="M 135 292 L 135 298 L 141 296" />
+                </g>
+
+                <!-- 1. Ladário (Brasil · Pantanal) -->
+                <g
+                  class="basin-pin"
+                  id="pin-ladario"
+                  data-station="ladario"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Ver gráfico de Ladário, Brasil"
+                >
+                  <circle class="basin-pin-hit" cx="196" cy="48" r="24" />
+                  <circle class="basin-pin-ring" cx="196" cy="48" r="11" stroke="#38bdf8" />
+                  <circle class="basin-pin-dot" cx="196" cy="48" r="5.5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.8" />
+                  <rect class="basin-pin-label-bg" x="212" y="29" width="128" height="36" rx="8" />
+                  <text class="basin-pin-name" x="221" y="45">Ladário</text>
+                  <text class="basin-pin-sub tabular" id="pinVal-ladario" x="221" y="59">— · ~1–2 meses</text>
+                </g>
+
+                <!-- 2. Porto Murtinho (Brasil) -->
+                <g
+                  class="basin-pin"
+                  id="pin-porto_murtinho"
+                  data-station="porto_murtinho"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Ver gráfico de Porto Murtinho, Brasil"
+                >
+                  <circle class="basin-pin-hit" cx="180" cy="120" r="24" />
+                  <circle class="basin-pin-ring" cx="180" cy="120" r="11" stroke="#38bdf8" />
+                  <circle class="basin-pin-dot" cx="180" cy="120" r="5.5" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.8" />
+                  <rect class="basin-pin-label-bg" x="24" y="101" width="140" height="36" rx="8" />
+                  <text class="basin-pin-name" x="33" y="117">Porto Murtinho</text>
+                  <text class="basin-pin-sub tabular" id="pinVal-porto_murtinho" x="33" y="131">— · ~3–4 sem</text>
+                </g>
+
+                <!-- 3. Puerto Pilcomayo (Argentina · frente a Asunción) -->
+                <g
+                  class="basin-pin is-active"
+                  id="pin-pilcomayo"
+                  data-station="pilcomayo"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Ver gráfico de Puerto Pilcomayo"
+                >
+                  <circle class="basin-pin-hit" cx="190" cy="208" r="24" />
+                  <circle class="basin-pin-ring" cx="190" cy="208" r="12" stroke="#38bdf8" />
+                  <circle class="basin-pin-dot" cx="190" cy="208" r="6" fill="#38bdf8" stroke="#ffffff" stroke-width="2" />
+                  <rect class="basin-pin-label-bg" x="206" y="189" width="136" height="36" rx="8" />
+                  <text class="basin-pin-name" x="215" y="205">Pto. Pilcomayo</text>
+                  <text class="basin-pin-sub tabular" id="pinVal-pilcomayo" x="215" y="219">— · pocos días</text>
+                </g>
+
+                <!-- 4. Formosa (Referencia: vos estás acá) -->
+                <g
+                  class="basin-pin is-formosa"
+                  id="pin-formosa"
+                  data-station="formosa"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Ir al gráfico principal de Formosa"
+                >
+                  <circle class="basin-pin-hit" cx="152" cy="268" r="24" />
+                  <g class="basin-pin-ring-group">
+                    <circle class="basin-pin-ring" cx="152" cy="268" r="13" stroke="#22d3ee" />
+                  </g>
+                  <circle class="basin-pin-dot" cx="152" cy="268" r="6.8" fill="#22d3ee" stroke="#ffffff" stroke-width="2.2" />
+                  <rect class="basin-pin-label-bg" x="18" y="246" width="118" height="38" rx="8" />
+                  <text class="basin-pin-name" x="27" y="262">Formosa ★</text>
+                  <text class="basin-pin-sub tabular" id="pinVal-formosa" x="27" y="276">Vos estás acá</text>
+                </g>
+
+                <!-- 5. Puerto Bermejo (Argentina · aguas abajo) -->
+                <g
+                  class="basin-pin"
+                  id="pin-bermejo"
+                  data-station="bermejo"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Ver gráfico de Puerto Bermejo"
+                >
+                  <circle class="basin-pin-hit" cx="128" cy="320" r="24" />
+                  <circle class="basin-pin-ring" cx="128" cy="320" r="11" stroke="#a78bfa" />
+                  <circle class="basin-pin-dot" cx="128" cy="320" r="5.5" fill="#a78bfa" stroke="#ede9fe" stroke-width="1.8" />
+                  <rect class="basin-pin-label-bg" x="144" y="302" width="144" height="36" rx="8" />
+                  <text class="basin-pin-name" x="153" y="318">Pto. Bermejo</text>
+                  <text class="basin-pin-sub tabular" id="pinVal-bermejo" x="153" y="332" style="fill:#c4b5fd">— · aguas abajo</text>
+                </g>
+              </svg>
             </div>
 
-            <p id="neighborsDesc" class="card-note">
-              Puerto Pilcomayo está sobre el mismo Río Paraguay río arriba: si sube, suele reflejarse en Formosa pocos días después. Puerto Bermejo ayuda a ver cómo desagua el río aguas abajo.
-            </p>
+            <!-- Botones sincronizados con los 4 puntos del mapa -->
+            <div class="station-chips" role="tablist" aria-label="Elegir estación del mapa">
+              <button type="button" class="station-chip" data-station-btn="ladario" role="tab">
+                <span class="station-chip-name">Ladário</span>
+                <span class="station-chip-val tabular" id="chipVal-ladario">—</span>
+              </button>
+              <button type="button" class="station-chip" data-station-btn="porto_murtinho" role="tab">
+                <span class="station-chip-name">P. Murtinho</span>
+                <span class="station-chip-val tabular" id="chipVal-porto_murtinho">—</span>
+              </button>
+              <button type="button" class="station-chip active" data-station-btn="pilcomayo" role="tab">
+                <span class="station-chip-name">P. Pilcomayo</span>
+                <span class="station-chip-val tabular" id="chipVal-pilcomayo">—</span>
+              </button>
+              <button type="button" class="station-chip" data-station-btn="bermejo" role="tab">
+                <span class="station-chip-name">P. Bermejo</span>
+                <span class="station-chip-val tabular" id="chipVal-bermejo">—</span>
+              </button>
+            </div>
+
+            <!-- Único gráfico desplegado a la vez -->
+            <div id="stationDetailCard" class="station-detail-card">
+              <div class="neighbor-head">
+                <div>
+                  <h3 id="activeStationName" class="neighbor-name">
+                    Puerto Pilcomayo <span id="activeStationCountry" class="neighbor-country">(Argentina · frente a Asunción)</span>
+                  </h3>
+                </div>
+                <span id="activeStationHeight" class="neighbor-height tabular">—</span>
+              </div>
+              <p id="activeStationSubtitle" class="neighbor-subtitle">
+                Río Paraguay · Efecto en pocos días
+              </p>
+              <p id="activeStationMeta" class="neighbor-meta tabular">
+                Alerta 5,35 m · Evacuación 6,00 m
+              </p>
+              <div class="neighbor-chart-box">
+                <canvas id="chartNeighborActive"></canvas>
+                <div id="activeStationEmpty" class="chart-empty">
+                  Esperando datos de esta estación.
+                </div>
+              </div>
+              <p id="activeStationDesc" class="neighbor-desc"></p>
+              <p id="activeStationSource" class="neighbor-source-note"></p>
+            </div>
           </div>
         </div>
       </details>
@@ -1467,10 +1875,53 @@
           microMode: "semana",
           rainMode: "corto",
           zoomMicro: false,
+          activeStation: "pilcomayo",
           chartMicro: null,
-          chartPil: null,
-          chartBer: null,
+          chartNeighbor: null,
           chartMeso: null,
+        };
+
+        var MAP_STATIONS = {
+          ladario: {
+            name: "Ladário",
+            country: "Brasil · Pantanal",
+            subtitle: "Río Paraguay · Efecto en 1 a 2 meses",
+            shortDelay: "~1–2 meses",
+            color: "#38bdf8",
+            source: "Fuente oficial: Agência Nacional de Águas (ANA, Brasil)",
+            thresholds: null,
+            desc: "Muestra cómo viene la crecida lenta desde el Pantanal brasileño. Como el agua tarda entre uno y dos meses en recorrer tanta distancia, este puerto sirve para anticipar escenarios de largo plazo y saber si una crecida grande viene desde el norte o solo por lluvias más cercanas.",
+          },
+          porto_murtinho: {
+            name: "Porto Murtinho",
+            country: "Brasil",
+            subtitle: "Río Paraguay · Efecto en 3 a 4 semanas",
+            shortDelay: "~3–4 sem",
+            color: "#38bdf8",
+            source: "Fuente oficial: Agência Nacional de Águas (ANA, Brasil)",
+            thresholds: null,
+            desc: "Es el punto de control en la entrada al tramo paraguayo, justo antes de Bahía Negra y Fuerte Olimpo. Cuando el río sube o baja sostenidamente acá, ayuda a anticipar con unas tres o cuatro semanas de margen la tendencia que irá bajando hacia el sur.",
+          },
+          pilcomayo: {
+            name: "Puerto Pilcomayo",
+            country: "Argentina · frente a Asunción",
+            subtitle: "Río Paraguay · Efecto en pocos días",
+            shortDelay: "pocos días",
+            color: "#38bdf8",
+            source: "Fuente oficial: Prefectura Naval Argentina",
+            thresholds: { alerta: 5.35, evacuacion: 6.0, label: "Alerta 5,35 m · Evacuación 6,00 m" },
+            desc: "Está sobre el mismo Río Paraguay, unos 115 km río arriba de Formosa y frente a Asunción. Es la referencia más cercana para seguir el ritmo inmediato: lo que sube o baja acá suele reflejarse en Formosa pocos días después.",
+          },
+          bermejo: {
+            name: "Puerto Bermejo",
+            country: "Argentina · aguas abajo",
+            subtitle: "Río Paraguay · Aguas abajo de Formosa",
+            shortDelay: "aguas abajo",
+            color: "#a78bfa",
+            source: "Fuente oficial: Prefectura Naval Argentina",
+            thresholds: { alerta: 6.5, evacuacion: 7.0, label: "Alerta 6,50 m · Evacuación 7,00 m" },
+            desc: "Ubicado río abajo de Formosa, permite ver cómo está desaguando el Río Paraguay al recibir también el aporte del río Bermejo. Si acá el nivel se frena o sube rápido, el agua en Formosa suele tardar más en escurrir.",
+          },
         };
 
         var el = function (id) {
@@ -3116,36 +3567,10 @@
             "Próximos 7 días: " + formatMm(micro.lluvia_proxima_semana_formosa_mm);
           renderMicroChart();
 
-          // Puertos vecinos (resumen en header + gráficos)
-          var pil = vecinos.pilcomayo || {};
-          var ber = vecinos.bermejo || {};
-          var partsSum = [];
-          if (typeof pil.altura_m === "number")
-            partsSum.push("Pilcomayo " + formatMeters(pil.altura_m) + " m");
-          if (typeof ber.altura_m === "number")
-            partsSum.push("Bermejo " + formatMeters(ber.altura_m) + " m");
-          el("neighborsSummary").textContent = partsSum.length
-            ? partsSum.join(" · ")
-            : "Tocá para ver la evolución de los últimos 7 días";
-
-          el("pilHeight").textContent =
-            typeof pil.altura_m === "number" ? formatMeters(pil.altura_m) + " m" : "—";
-          el("pilMeta").textContent =
-            formatNeighborMeta(pil, "Río Paraguay · 115 km río arriba") +
-            " · Alerta 5,35 · Evac. 6,00 m";
-
-          el("berHeight").textContent =
-            typeof ber.altura_m === "number" ? formatMeters(ber.altura_m) + " m" : "—";
-          el("berMeta").textContent =
-            formatNeighborMeta(ber, "Río Paraguay · Aguas abajo") +
-            " · Alerta 6,50 · Evac. 7,00 m";
-
-          el("neighborsDesc").textContent = safeText(
-            vecinos.explicacion,
-            "Puerto Pilcomayo está sobre el mismo Río Paraguay río arriba: si sube, suele reflejarse en Formosa pocos días después. Puerto Bermejo ayuda a ver cómo desagua el río aguas abajo."
-          );
+          // Mapa del río y estaciones (resumen + pines + estación seleccionada)
+          updateMapPins();
           if (el("secNeighbors").open) {
-            renderNeighborCharts();
+            renderActiveStation();
           }
 
           // Meso lluvias
@@ -3452,20 +3877,105 @@
         }
 
         // =====================================================================
-        // GRÁFICOS EVOLUTIVOS DE PUERTOS VECINOS (Pilcomayo y Bermejo)
+        // MAPA INTERACTIVO DEL RÍO Y GRÁFICO ÚNICO DE LA ESTACIÓN ACTIVA
         // =====================================================================
-        function renderSingleNeighborChart(canvasId, emptyId, stateKey, points, colorHex) {
-          var canvas = el(canvasId);
-          var empty = el(emptyId);
-          if (!points || !points.length || typeof Chart === "undefined") {
-            if (state[stateKey]) {
-              state[stateKey].destroy();
-              state[stateKey] = null;
+        function getStationData(stationId) {
+          var meso = (state.data && state.data.escala_meso_cuenca) || {};
+          var brasil = meso.puertos_brasil || {};
+          var vecinos = meso.puertos_vecinos || {};
+          if (stationId === "ladario") return brasil.ladario || {};
+          if (stationId === "porto_murtinho") return brasil.porto_murtinho || {};
+          if (stationId === "pilcomayo") return vecinos.pilcomayo || {};
+          if (stationId === "bermejo") return vecinos.bermejo || {};
+          return {};
+        }
+
+        function updateMapPins() {
+          var ids = ["ladario", "porto_murtinho", "pilcomayo", "bermejo"];
+          var summaryParts = [];
+          ids.forEach(function (id) {
+            var cfg = MAP_STATIONS[id];
+            var st = getStationData(id);
+            var hTxt = typeof st.altura_m === "number" ? formatMeters(st.altura_m) + " m" : "—";
+            var pinValEl = el("pinVal-" + id);
+            if (pinValEl) pinValEl.textContent = hTxt + " · " + cfg.shortDelay;
+            var chipValEl = el("chipVal-" + id);
+            if (chipValEl) chipValEl.textContent = hTxt;
+            var pinEl = el("pin-" + id);
+            if (pinEl) pinEl.classList.toggle("is-active", state.activeStation === id);
+            var btnEl = document.querySelector('[data-station-btn="' + id + '"]');
+            if (btnEl) {
+              btnEl.classList.toggle("active", state.activeStation === id);
+              btnEl.setAttribute("aria-selected", state.activeStation === id ? "true" : "false");
+            }
+          });
+
+          var formosaAlt =
+            state.data &&
+            state.data.resumen_principal &&
+            typeof state.data.resumen_principal.altura_actual_m === "number"
+              ? state.data.resumen_principal.altura_actual_m
+              : null;
+          var formosaPinTxt = el("pinVal-formosa");
+          if (formosaPinTxt) {
+            formosaPinTxt.textContent =
+              formosaAlt !== null
+                ? formatMeters(formosaAlt) + " m · Estás acá"
+                : "Vos estás acá";
+          }
+
+          var lad = getStationData("ladario");
+          var pm = getStationData("porto_murtinho");
+          var pil = getStationData("pilcomayo");
+          var ber = getStationData("bermejo");
+          if (typeof lad.altura_m === "number")
+            summaryParts.push("Ladário " + formatMeters(lad.altura_m) + " m");
+          if (typeof pm.altura_m === "number")
+            summaryParts.push("P. Murtinho " + formatMeters(pm.altura_m) + " m");
+          if (typeof pil.altura_m === "number")
+            summaryParts.push("Pilcomayo " + formatMeters(pil.altura_m) + " m");
+          if (typeof ber.altura_m === "number")
+            summaryParts.push("Bermejo " + formatMeters(ber.altura_m) + " m");
+          el("neighborsSummary").textContent = summaryParts.length
+            ? "Tocá un punto del mapa · " + summaryParts.slice(0, 2).join(" · ")
+            : "Tocá un punto del mapa para ver su evolución";
+        }
+
+        function renderActiveStation() {
+          var id = MAP_STATIONS[state.activeStation] ? state.activeStation : "pilcomayo";
+          var cfg = MAP_STATIONS[id];
+          var st = getStationData(id);
+
+          updateMapPins();
+
+          el("activeStationName").innerHTML =
+            cfg.name + ' <span class="neighbor-country">(' + cfg.country + ")</span>";
+          el("activeStationHeight").textContent =
+            typeof st.altura_m === "number" ? formatMeters(st.altura_m) + " m" : "—";
+          el("activeStationSubtitle").textContent = cfg.subtitle;
+
+          var metaTxt = formatNeighborMeta(st, "Últimos 14 días");
+          if (cfg.thresholds && cfg.thresholds.label) {
+            metaTxt += " · " + cfg.thresholds.label;
+          }
+          el("activeStationMeta").textContent = metaTxt;
+          el("activeStationDesc").textContent = cfg.desc;
+          el("activeStationSource").textContent = cfg.source;
+
+          var points = st.serie_diaria || [];
+          var canvas = el("chartNeighborActive");
+          var empty = el("activeStationEmpty");
+          if (!points.length || typeof Chart === "undefined") {
+            if (state.chartNeighbor) {
+              state.chartNeighbor.destroy();
+              state.chartNeighbor = null;
             }
             canvas.style.display = "none";
+            empty.textContent = "Esperando historial de " + cfg.name + ".";
             empty.classList.add("visible");
             return;
           }
+
           canvas.style.display = "block";
           empty.classList.remove("visible");
 
@@ -3474,10 +3984,39 @@
           });
           var minV = Math.min.apply(null, vals);
           var maxV = Math.max.apply(null, vals);
-          var pad = Math.max(0.25, (maxV - minV) * 0.35);
+          var span = Math.max(0.3, maxV - minV);
+          var pad = span * 0.3;
 
-          if (state[stateKey]) state[stateKey].destroy();
-          state[stateKey] = new Chart(canvas.getContext("2d"), {
+          // Mostrar líneas de alerta/evacuación solo si están razonablemente cerca del rango actual
+          var thresholdLines = [];
+          if (cfg.thresholds) {
+            if (Math.abs(cfg.thresholds.alerta - minV) <= 4.5) {
+              thresholdLines.push({
+                value: cfg.thresholds.alerta,
+                color: "#f59e0b",
+                label: "Alerta " + formatMeters(cfg.thresholds.alerta) + " m",
+                position: "below",
+              });
+            }
+            if (Math.abs(cfg.thresholds.evacuacion - minV) <= 4.5) {
+              thresholdLines.push({
+                value: cfg.thresholds.evacuacion,
+                color: "#ef4444",
+                label: "Evacuación " + formatMeters(cfg.thresholds.evacuacion) + " m",
+                position: "above",
+              });
+            }
+          }
+
+          var yMinRaw = minV - pad;
+          var yMaxRaw = maxV + pad;
+          thresholdLines.forEach(function (tl) {
+            yMinRaw = Math.min(yMinRaw, tl.value - 0.35);
+            yMaxRaw = Math.max(yMaxRaw, tl.value + 0.35);
+          });
+
+          if (state.chartNeighbor) state.chartNeighbor.destroy();
+          state.chartNeighbor = new Chart(canvas.getContext("2d"), {
             type: "line",
             data: {
               labels: points.map(function (p) {
@@ -3486,23 +4025,28 @@
               datasets: [
                 {
                   data: vals,
-                  borderColor: colorHex,
-                  borderWidth: 2.5,
-                  tension: 0.32,
+                  borderColor: cfg.color,
+                  borderWidth: 2.6,
+                  tension: 0.3,
                   fill: true,
-                  backgroundColor: colorHex + "24",
-                  pointRadius: points.map(function (p) {
-                    return p.etiqueta_dia === "Hoy" ? 4.5 : 2.8;
+                  backgroundColor: cfg.color + "24",
+                  pointRadius: points.map(function (p, idx) {
+                    return p.etiqueta_dia === "Hoy" || idx === points.length - 1 ? 4.8 : 2.8;
                   }),
-                  pointBackgroundColor: points.map(function (p) {
-                    return p.etiqueta_dia === "Hoy" ? "#ffffff" : colorHex;
+                  pointBackgroundColor: points.map(function (p, idx) {
+                    return p.etiqueta_dia === "Hoy" || idx === points.length - 1
+                      ? "#ffffff"
+                      : cfg.color;
                   }),
+                  pointBorderColor: cfg.color,
+                  pointBorderWidth: 1.8,
                 },
               ],
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
+              interaction: { mode: "index", intersect: false },
               plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -3518,20 +4062,22 @@
                     },
                   },
                 },
+                thresholdLines: { lines: thresholdLines },
               },
               scales: {
                 x: {
                   grid: { display: false },
                   ticks: {
                     color: "#94a3b8",
-                    font: { size: 10 },
+                    font: { size: 10.5 },
                     maxRotation: 0,
-                    maxTicksLimit: 5,
+                    autoSkip: true,
+                    maxTicksLimit: window.innerWidth < 400 ? 5 : 7,
                   },
                 },
                 y: {
-                  min: Math.max(0, Math.floor((minV - pad) * 10) / 10),
-                  max: Math.ceil((maxV + pad) * 10) / 10,
+                  min: Math.max(0, Math.floor(yMinRaw * 10) / 10),
+                  max: Math.ceil(yMaxRaw * 10) / 10,
                   grid: { color: "rgba(148, 163, 184, 0.1)" },
                   ticks: {
                     color: "#94a3b8",
@@ -3543,33 +4089,27 @@
                 },
               },
             },
+            plugins: thresholdLines.length ? [thresholdLinesPlugin] : [],
           });
         }
 
-        function renderNeighborCharts() {
-          var vecinos =
-            (state.data &&
-              state.data.escala_meso_cuenca &&
-              state.data.escala_meso_cuenca.puertos_vecinos) ||
-            {};
-          renderSingleNeighborChart(
-            "chartPilcomayo",
-            "pilEmpty",
-            "chartPil",
-            (vecinos.pilcomayo && vecinos.pilcomayo.serie_diaria) || [],
-            "#38bdf8"
-          );
-          renderSingleNeighborChart(
-            "chartBermejo",
-            "berEmpty",
-            "chartBer",
-            (vecinos.bermejo && vecinos.bermejo.serie_diaria) || [],
-            "#a78bfa"
-          );
+        function selectMapStation(stationId) {
+          if (stationId === "formosa") {
+            var microEl = el("secMicro");
+            if (microEl) {
+              microEl.open = true;
+              requestAnimationFrame(renderMicroChart);
+              microEl.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+            return;
+          }
+          if (!MAP_STATIONS[stationId]) return;
+          state.activeStation = stationId;
+          renderActiveStation();
         }
 
         // =====================================================================
-        // GRÁFICO LLUVIAS RÍO ARRIBA (Meso)
+        // GRÁFICO LLUVIAS RÍO ARRIBA (Meso - 5 puntos alineados con el mapa)
         // =====================================================================
         function renderMesoChart() {
           var canvas = el("chartMeso");
@@ -3592,16 +4132,25 @@
           empty.classList.remove("visible");
 
           var isLong = state.rainMode === "largo";
-          var compact = window.innerWidth < 460;
+          var compact = window.innerWidth < 480;
           var labels = zonas.map(function (z) {
             var nombre = z.zona_corta || z.zona;
-            if (z.id === "norte_py") nombre = compact ? "Norte PY" : "Concepción";
             var sub = z.etiqueta_corta || "";
-            if (compact) {
-              if (z.id === "pantanal") sub = "~45 d";
-              else if (z.id === "norte_py") sub = "~12 d";
-              else if (z.id === "asuncion") sub = "~5 d";
-              else if (z.id === "formosa") sub = "Hoy";
+            if (z.id === "pantanal") {
+              nombre = "Ladário";
+              sub = compact ? "~1–2 m" : "~1–2 meses";
+            } else if (z.id === "norte_py") {
+              nombre = compact ? "P. Murtinho" : "Pto. Murtinho";
+              sub = compact ? "~3–4 s" : "~3–4 sem";
+            } else if (z.id === "asuncion") {
+              nombre = compact ? "Pilcomayo" : "P. Pilcomayo";
+              sub = compact ? "Pocos d" : "Pocos días";
+            } else if (z.id === "formosa") {
+              nombre = "Formosa";
+              sub = "Hoy";
+            } else if (z.id === "bermejo") {
+              nombre = compact ? "Bermejo" : "P. Bermejo";
+              sub = compact ? "Abajo" : "Aguas abajo";
             }
             return [nombre, sub];
           });
@@ -3619,7 +4168,7 @@
                   }),
                   backgroundColor: "#38bdf8",
                   borderRadius: 6,
-                  maxBarThickness: 28,
+                  maxBarThickness: compact ? 18 : 26,
                 },
                 {
                   label: isLong ? "Previsto (14 d)" : "Previsto (7 d)",
@@ -3628,7 +4177,7 @@
                   }),
                   backgroundColor: "#0284c7",
                   borderRadius: 6,
-                  maxBarThickness: 28,
+                  maxBarThickness: compact ? 18 : 26,
                 },
               ],
             },
@@ -3808,10 +4357,28 @@
             });
           });
 
+          // Pines del mapa interactivo y botones sincronizados
+          document.querySelectorAll("[data-station]").forEach(function (pin) {
+            pin.addEventListener("click", function () {
+              selectMapStation(pin.getAttribute("data-station"));
+            });
+            pin.addEventListener("keydown", function (ev) {
+              if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                selectMapStation(pin.getAttribute("data-station"));
+              }
+            });
+          });
+          document.querySelectorAll("[data-station-btn]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              selectMapStation(btn.getAttribute("data-station-btn"));
+            });
+          });
+
           // Renderizar gráficos al desplegar acordeones cerrados inicialmente
           el("secNeighbors").addEventListener("toggle", function () {
             if (el("secNeighbors").open && state.data) {
-              requestAnimationFrame(renderNeighborCharts);
+              requestAnimationFrame(renderActiveStation);
             }
           });
           el("secMeso").addEventListener("toggle", function () {
@@ -3831,7 +4398,7 @@
             resizeTimer = setTimeout(function () {
               if (!state.data) return;
               if (el("secMicro").open) renderMicroChart();
-              if (el("secNeighbors").open) renderNeighborCharts();
+              if (el("secNeighbors").open) renderActiveStation();
               if (el("secMeso").open) renderMesoChart();
             }, 180);
           });

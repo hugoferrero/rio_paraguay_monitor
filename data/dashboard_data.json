@@ -1,13 +1,14 @@
 {
   "meta": {
     "app": "Monitor Río Paraguay - Formosa",
-    "actualizado_iso": "2026-12-29T22:49:02.205678-03:00",
-    "actualizado_texto": "Actualizado hoy 29 dic a las 22:49 hs",
-    "fecha_hoy": "2026-12-29",
+    "actualizado_iso": "2026-12-28T12:59:29.504193-03:00",
+    "actualizado_texto": "Actualizado hoy 28 dic a las 12:59 hs",
+    "fecha_hoy": "2026-12-28",
     "estado_fuentes": {
       "prefectura": "ultimo_registro_guardado",
       "lluvias_ok": true,
-      "oceano_en_vivo": true
+      "oceano_en_vivo": true,
+      "brasil_ana_ok": true
     },
     "enlace_mapa_inundaciones": "https://sites.research.google/floods/"
   },
@@ -50,54 +51,54 @@
     "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
     "subtitulo": "El agua que cae lejos tarda días o semanas en llegar a Formosa",
     "presion_lluvias": {
-      "nivel": "muy_alta",
-      "etiqueta": "Muy Alta",
-      "color": "#ef4444",
-      "puntaje_visual": 87,
-      "explicacion": "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua.",
-      "aviso_destacado": "Se esperan lluvias fuertes cerca de Asunción (llegan en unos 5 días)."
+      "nivel": "alta",
+      "etiqueta": "Alta",
+      "color": "#f97316",
+      "puntaje_visual": 82,
+      "explicacion": "Lluvias abundantes en Paraguay y se esperan más tormentas en los próximos días. Esa agua irá llegando de a poco hacia Formosa entre 5 y 15 días.",
+      "aviso_destacado": "Se esperan lluvias fuertes cerca de Puerto Pilcomayo (llegan en pocos días)."
     },
     "zonas_lluvia": [
       {
         "id": "pantanal",
-        "zona": "Pantanal (Brasil)",
-        "zona_corta": "Pantanal",
-        "etiqueta_llegada": "Tarda ~45 días en llegar",
-        "etiqueta_corta": "Llega en ~45 días",
+        "zona": "Ladário (Pantanal, BR)",
+        "zona_corta": "Ladário",
+        "etiqueta_llegada": "Tarda ~1 a 2 meses en llegar",
+        "etiqueta_corta": "~1–2 meses",
         "dias_llegada": 45,
-        "llovio_30d_mm": 146.4,
-        "llovio_7d_mm": 8.7,
-        "llovera_14d_mm": 59.7,
-        "llovera_7d_mm": 21.9,
-        "total_mm": 206.1,
+        "llovio_30d_mm": 172.8,
+        "llovio_7d_mm": 16.1,
+        "llovera_14d_mm": 102.9,
+        "llovera_7d_mm": 25.3,
+        "total_mm": 275.7,
         "disponible": true
       },
       {
         "id": "norte_py",
-        "zona": "Norte de Paraguay",
-        "zona_corta": "Norte PY",
-        "etiqueta_llegada": "Tarda ~12 días en llegar",
-        "etiqueta_corta": "Llega en ~12 días",
-        "dias_llegada": 12,
-        "llovio_30d_mm": 321.5,
-        "llovio_7d_mm": 28.9,
-        "llovera_14d_mm": 144.0,
-        "llovera_7d_mm": 60.0,
-        "total_mm": 465.5,
+        "zona": "Porto Murtinho (BR)",
+        "zona_corta": "P. Murtinho",
+        "etiqueta_llegada": "Tarda ~3 a 4 semanas en llegar",
+        "etiqueta_corta": "~3–4 sem",
+        "dias_llegada": 24,
+        "llovio_30d_mm": 232.5,
+        "llovio_7d_mm": 13.6,
+        "llovera_14d_mm": 115.8,
+        "llovera_7d_mm": 39.0,
+        "total_mm": 348.3,
         "disponible": true
       },
       {
         "id": "asuncion",
-        "zona": "Asunción (Paraguay)",
-        "zona_corta": "Asunción",
-        "etiqueta_llegada": "Tarda ~5 días en llegar",
-        "etiqueta_corta": "Llega en ~5 días",
+        "zona": "Puerto Pilcomayo",
+        "zona_corta": "P. Pilcomayo",
+        "etiqueta_llegada": "Tarda pocos días en llegar",
+        "etiqueta_corta": "Pocos días",
         "dias_llegada": 5,
-        "llovio_30d_mm": 346.6,
-        "llovio_7d_mm": 30.7,
-        "llovera_14d_mm": 111.7,
-        "llovera_7d_mm": 74.5,
-        "total_mm": 458.3,
+        "llovio_30d_mm": 319.4,
+        "llovio_7d_mm": 32.1,
+        "llovera_14d_mm": 136.5,
+        "llovera_7d_mm": 94.7,
+        "total_mm": 455.9,
         "disponible": true
       },
       {
@@ -105,13 +106,27 @@
         "zona": "Formosa (Ciudad)",
         "zona_corta": "Formosa",
         "etiqueta_llegada": "Impacto directo hoy",
-        "etiqueta_corta": "Ya está acá",
+        "etiqueta_corta": "Hoy",
         "dias_llegada": 0,
         "llovio_30d_mm": 207.2,
         "llovio_7d_mm": 44.0,
         "llovera_14d_mm": 112.9,
         "llovera_7d_mm": 60.9,
         "total_mm": 320.1,
+        "disponible": true
+      },
+      {
+        "id": "bermejo",
+        "zona": "Puerto Bermejo",
+        "zona_corta": "P. Bermejo",
+        "etiqueta_llegada": "Aguas abajo de Formosa",
+        "etiqueta_corta": "Aguas abajo",
+        "dias_llegada": -2,
+        "llovio_30d_mm": 205.5,
+        "llovio_7d_mm": 28.8,
+        "llovera_14d_mm": 141.8,
+        "llovera_7d_mm": 104.0,
+        "total_mm": 347.3,
         "disponible": true
       }
     ],
@@ -133,6 +148,206 @@
         "en_vivo": false
       },
       "explicacion": "Todavía no hay lecturas recientes de los puertos vecinos."
+    },
+    "puertos_brasil": {
+      "ladario": {
+        "nombre": "Ladário",
+        "pais": "Brasil · Pantanal",
+        "codigo_ana": "66825000",
+        "altura_m": 1.32,
+        "altura_texto": "1,32 m",
+        "variacion_cm": -10.0,
+        "tendencia": "baja",
+        "dateIso": "2026-12-29",
+        "timeText": "23:00",
+        "en_vivo": true,
+        "fuente": "ANA Brasil",
+        "serie_diaria": [
+          {
+            "fecha": "2026-12-16",
+            "etiqueta_dia": "16/12",
+            "etiqueta_fecha": "16 dic",
+            "altura_m": 1.5
+          },
+          {
+            "fecha": "2026-12-17",
+            "etiqueta_dia": "17/12",
+            "etiqueta_fecha": "17 dic",
+            "altura_m": 1.55
+          },
+          {
+            "fecha": "2026-12-18",
+            "etiqueta_dia": "18/12",
+            "etiqueta_fecha": "18 dic",
+            "altura_m": 1.54
+          },
+          {
+            "fecha": "2026-12-19",
+            "etiqueta_dia": "19/12",
+            "etiqueta_fecha": "19 dic",
+            "altura_m": 1.54
+          },
+          {
+            "fecha": "2026-12-20",
+            "etiqueta_dia": "20/12",
+            "etiqueta_fecha": "20 dic",
+            "altura_m": 1.51
+          },
+          {
+            "fecha": "2026-12-21",
+            "etiqueta_dia": "21/12",
+            "etiqueta_fecha": "21 dic",
+            "altura_m": 1.5
+          },
+          {
+            "fecha": "2026-12-22",
+            "etiqueta_dia": "22/12",
+            "etiqueta_fecha": "22 dic",
+            "altura_m": 1.49
+          },
+          {
+            "fecha": "2026-12-23",
+            "etiqueta_dia": "23/12",
+            "etiqueta_fecha": "23 dic",
+            "altura_m": 1.48
+          },
+          {
+            "fecha": "2026-12-24",
+            "etiqueta_dia": "24/12",
+            "etiqueta_fecha": "24 dic",
+            "altura_m": 1.45
+          },
+          {
+            "fecha": "2026-12-25",
+            "etiqueta_dia": "25/12",
+            "etiqueta_fecha": "25 dic",
+            "altura_m": 1.43
+          },
+          {
+            "fecha": "2026-12-26",
+            "etiqueta_dia": "26/12",
+            "etiqueta_fecha": "26 dic",
+            "altura_m": 1.4
+          },
+          {
+            "fecha": "2026-12-27",
+            "etiqueta_dia": "27/12",
+            "etiqueta_fecha": "27 dic",
+            "altura_m": 1.43
+          },
+          {
+            "fecha": "2026-12-28",
+            "etiqueta_dia": "28/12",
+            "etiqueta_fecha": "28 dic",
+            "altura_m": 1.42
+          },
+          {
+            "fecha": "2026-12-29",
+            "etiqueta_dia": "Hoy",
+            "etiqueta_fecha": "29 dic",
+            "altura_m": 1.32
+          }
+        ]
+      },
+      "porto_murtinho": {
+        "nombre": "Porto Murtinho",
+        "pais": "Brasil",
+        "codigo_ana": "67100000",
+        "altura_m": 6.85,
+        "altura_texto": "6,85 m",
+        "variacion_cm": -9.0,
+        "tendencia": "baja",
+        "dateIso": "2026-12-29",
+        "timeText": "23:00",
+        "en_vivo": true,
+        "fuente": "ANA Brasil",
+        "serie_diaria": [
+          {
+            "fecha": "2026-12-16",
+            "etiqueta_dia": "16/12",
+            "etiqueta_fecha": "16 dic",
+            "altura_m": 6.85
+          },
+          {
+            "fecha": "2026-12-17",
+            "etiqueta_dia": "17/12",
+            "etiqueta_fecha": "17 dic",
+            "altura_m": 6.99
+          },
+          {
+            "fecha": "2026-12-18",
+            "etiqueta_dia": "18/12",
+            "etiqueta_fecha": "18 dic",
+            "altura_m": 7.12
+          },
+          {
+            "fecha": "2026-12-19",
+            "etiqueta_dia": "19/12",
+            "etiqueta_fecha": "19 dic",
+            "altura_m": 7.25
+          },
+          {
+            "fecha": "2026-12-20",
+            "etiqueta_dia": "20/12",
+            "etiqueta_fecha": "20 dic",
+            "altura_m": 7.3
+          },
+          {
+            "fecha": "2026-12-21",
+            "etiqueta_dia": "21/12",
+            "etiqueta_fecha": "21 dic",
+            "altura_m": 7.3
+          },
+          {
+            "fecha": "2026-12-22",
+            "etiqueta_dia": "22/12",
+            "etiqueta_fecha": "22 dic",
+            "altura_m": 7.3
+          },
+          {
+            "fecha": "2026-12-23",
+            "etiqueta_dia": "23/12",
+            "etiqueta_fecha": "23 dic",
+            "altura_m": 7.29
+          },
+          {
+            "fecha": "2026-12-24",
+            "etiqueta_dia": "24/12",
+            "etiqueta_fecha": "24 dic",
+            "altura_m": 7.25
+          },
+          {
+            "fecha": "2026-12-25",
+            "etiqueta_dia": "25/12",
+            "etiqueta_fecha": "25 dic",
+            "altura_m": 7.19
+          },
+          {
+            "fecha": "2026-12-26",
+            "etiqueta_dia": "26/12",
+            "etiqueta_fecha": "26 dic",
+            "altura_m": 7.1
+          },
+          {
+            "fecha": "2026-12-27",
+            "etiqueta_dia": "27/12",
+            "etiqueta_fecha": "27 dic",
+            "altura_m": 7.04
+          },
+          {
+            "fecha": "2026-12-28",
+            "etiqueta_dia": "28/12",
+            "etiqueta_fecha": "28 dic",
+            "altura_m": 6.94
+          },
+          {
+            "fecha": "2026-12-29",
+            "etiqueta_dia": "Hoy",
+            "etiqueta_fecha": "29 dic",
+            "altura_m": 6.85
+          }
+        ]
+      }
     }
   },
   "escala_macro_clima": {

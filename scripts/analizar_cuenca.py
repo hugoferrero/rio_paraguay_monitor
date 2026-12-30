@@ -34,6 +34,7 @@ import os
 import re
 import sys
 import unicodedata
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -85,6 +86,12 @@ PNA_URLS = [
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 
+ANA_URL = "https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos"
+ANA_ESTACIONES = [
+    ("ladario", "66825000", "Ladário", "Brasil · Pantanal"),
+    ("porto_murtinho", "67100000", "Porto Murtinho", "Brasil"),
+]
+
 NOAA_WKSST_URL = "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for"
 NOAA_SSTOI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices"
 NOAA_ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
@@ -96,39 +103,39 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
-# Zonas ordenadas por tiempo aproximado de viaje del agua hasta Formosa
+# Zonas alineadas con los 5 puntos del mapa del Río Paraguay (de norte a sur)
 ZONAS_LLUVIA = [
     {
         "id": "pantanal",
-        "nombre": "Pantanal (Brasil)",
-        "nombre_corto": "Pantanal",
-        "etiqueta_llegada": "Tarda ~45 días en llegar",
-        "etiqueta_corta": "Llega en ~45 días",
+        "nombre": "Ladário (Pantanal, BR)",
+        "nombre_corto": "Ladário",
+        "etiqueta_llegada": "Tarda ~1 a 2 meses en llegar",
+        "etiqueta_corta": "~1–2 meses",
         "dias_llegada": 45,
-        "lat": -16.07,
-        "lon": -57.68,
+        "lat": -19.00,
+        "lon": -57.60,
         "peso": 0.20,
     },
     {
         "id": "norte_py",
-        "nombre": "Norte de Paraguay",
-        "nombre_corto": "Norte PY",
-        "etiqueta_llegada": "Tarda ~12 días en llegar",
-        "etiqueta_corta": "Llega en ~12 días",
-        "dias_llegada": 12,
-        "lat": -23.40,
-        "lon": -57.43,
+        "nombre": "Porto Murtinho (BR)",
+        "nombre_corto": "P. Murtinho",
+        "etiqueta_llegada": "Tarda ~3 a 4 semanas en llegar",
+        "etiqueta_corta": "~3–4 sem",
+        "dias_llegada": 24,
+        "lat": -21.70,
+        "lon": -57.88,
         "peso": 0.30,
     },
     {
         "id": "asuncion",
-        "nombre": "Asunción (Paraguay)",
-        "nombre_corto": "Asunción",
-        "etiqueta_llegada": "Tarda ~5 días en llegar",
-        "etiqueta_corta": "Llega en ~5 días",
+        "nombre": "Puerto Pilcomayo",
+        "nombre_corto": "P. Pilcomayo",
+        "etiqueta_llegada": "Tarda pocos días en llegar",
+        "etiqueta_corta": "Pocos días",
         "dias_llegada": 5,
-        "lat": -25.28,
-        "lon": -57.63,
+        "lat": -25.37,
+        "lon": -57.65,
         "peso": 0.30,
     },
     {
@@ -136,11 +143,22 @@ ZONAS_LLUVIA = [
         "nombre": "Formosa (Ciudad)",
         "nombre_corto": "Formosa",
         "etiqueta_llegada": "Impacto directo hoy",
-        "etiqueta_corta": "Ya está acá",
+        "etiqueta_corta": "Hoy",
         "dias_llegada": 0,
         "lat": -26.18,
         "lon": -58.17,
         "peso": 0.20,
+    },
+    {
+        "id": "bermejo",
+        "nombre": "Puerto Bermejo",
+        "nombre_corto": "P. Bermejo",
+        "etiqueta_llegada": "Aguas abajo de Formosa",
+        "etiqueta_corta": "Aguas abajo",
+        "dias_llegada": -2,
+        "lat": -26.92,
+        "lon": -58.50,
+        "peso": 0.0,
     },
 ]
 
@@ -979,14 +997,192 @@ def obtener_alturas_pna(
 
 
 # ==============================================================================
-# 2. EXTRACCIÓN DE LLUVIAS - OPEN-METEO (4 ZONAS DE LA CUENCA)
+# 1B. ESTACIONES AGUAS ARRIBA EN BRASIL - ANA (Ladário y Porto Murtinho)
+# ==============================================================================
+
+
+def _nombre_tag_local(tag: str) -> str:
+    return tag.split("}", 1)[-1] if "}" in tag else tag
+
+
+def parsear_xml_ana(xml_text: str, fecha_hoy: str) -> Optional[Dict[str, Any]]:
+    """
+    Parsea la respuesta XML de ANA Brasil (ServiceANA.asmx/DadosHidrometeorologicos).
+    Nivel viene expresado en centímetros y se convierte a metros.
+    """
+    if not xml_text or not xml_text.strip():
+        return None
+    root = ET.fromstring(xml_text)
+
+    # Guardamos la última lectura válida por cada día
+    por_dia: Dict[str, Tuple[str, float]] = {}
+    for elem in root.iter():
+        tag_local = _nombre_tag_local(elem.tag)
+        if tag_local not in ("DadosHidrometereologicos", "DadosHidrometeorologicos"):
+            continue
+
+        data_hora_txt = ""
+        nivel_txt = ""
+        for child in elem:
+            ctag = _nombre_tag_local(child.tag)
+            if ctag == "DataHora" and child.text:
+                data_hora_txt = child.text.strip()
+            elif ctag == "Nivel" and child.text:
+                nivel_txt = child.text.strip()
+
+        if not data_hora_txt or not nivel_txt:
+            continue
+
+        nivel_cm = parsear_numero(nivel_txt)
+        if nivel_cm is None or nivel_cm <= 0 or nivel_cm > 3000:
+            continue
+
+        # Formato típico: "2026-12-29 22:00:00"
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})", data_hora_txt)
+        if not m:
+            continue
+        f_iso, hhmm = m.group(1), m.group(2)
+        altura_m = round(nivel_cm / 100.0, 2)
+
+        prev = por_dia.get(f_iso)
+        if prev is None or hhmm >= prev[0]:
+            por_dia[f_iso] = (hhmm, altura_m)
+
+    if not por_dia:
+        return None
+
+    fechas_ord = sorted(por_dia.keys())
+    ultimos = fechas_ord[-14:]
+    serie_diaria: List[Dict[str, Any]] = []
+    for f_iso in ultimos:
+        _, alt = por_dia[f_iso]
+        serie_diaria.append(
+            {
+                "fecha": f_iso,
+                "etiqueta_dia": "Hoy" if f_iso == fecha_hoy else formatear_fecha_corta(f_iso),
+                "etiqueta_fecha": formatear_fecha_larga(f_iso),
+                "altura_m": alt,
+            }
+        )
+
+    ultima_fecha = ultimos[-1]
+    ultima_hora, ultima_alt = por_dia[ultima_fecha]
+
+    variacion_cm: Optional[float] = None
+    if len(ultimos) >= 2:
+        prev_alt = por_dia[ultimos[-2]][1]
+        variacion_cm = round((ultima_alt - prev_alt) * 100.0, 1)
+
+    if variacion_cm is not None and variacion_cm >= 2.0:
+        tendencia = "sube"
+    elif variacion_cm is not None and variacion_cm <= -2.0:
+        tendencia = "baja"
+    else:
+        tendencia = "estacionado"
+
+    return {
+        "altura_m": ultima_alt,
+        "altura_texto": formatear_m_es(ultima_alt),
+        "variacion_cm": variacion_cm,
+        "tendencia": tendencia,
+        "dateIso": ultima_fecha,
+        "timeText": ultima_hora,
+        "en_vivo": True,
+        "fuente": "ANA Brasil",
+        "serie_diaria": serie_diaria,
+    }
+
+
+def _cargar_puertos_brasil_previos() -> Dict[str, Dict[str, Any]]:
+    if not JSON_PATH.exists():
+        return {}
+    try:
+        prev = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        return dict((prev.get("escala_meso_cuenca") or {}).get("puertos_brasil") or {})
+    except Exception:
+        return {}
+
+
+def obtener_puertos_brasil(
+    sesion: requests.Session, fecha_hoy: str
+) -> Tuple[Dict[str, Dict[str, Any]], bool]:
+    """
+    Descarga los últimos 14 días de Ladário y Porto Murtinho desde la API
+    oficial de la Agência Nacional de Águas (ANA, Brasil).
+    """
+    hoy_dt = date.fromisoformat(fecha_hoy)
+    inicio_dt = hoy_dt - timedelta(days=14)
+    data_ini = inicio_dt.strftime("%d/%m/%Y")
+    data_fim = hoy_dt.strftime("%d/%m/%Y")
+
+    previos = _cargar_puertos_brasil_previos()
+    resultado: Dict[str, Dict[str, Any]] = {}
+    al_menos_uno_ok = False
+
+    for clave, codigo, nombre, pais in ANA_ESTACIONES:
+        try:
+            logger.info("Consultando estación ANA Brasil %s (%s)...", nombre, codigo)
+            resp = sesion.get(
+                ANA_URL,
+                params={
+                    "codEstacao": codigo,
+                    "dataInicio": data_ini,
+                    "dataFim": data_fim,
+                },
+                timeout=HTTP_TIMEOUT,
+            )
+            resp.raise_for_status()
+            parsed = parsear_xml_ana(resp.text, fecha_hoy)
+            if parsed:
+                parsed["nombre"] = nombre
+                parsed["pais"] = pais
+                parsed["codigo_ana"] = codigo
+                resultado[clave] = parsed
+                al_menos_uno_ok = True
+                logger.info(
+                    "ANA %s OK: %s (%s %s, %d días)",
+                    nombre,
+                    parsed["altura_texto"],
+                    parsed["dateIso"],
+                    parsed["timeText"],
+                    len(parsed["serie_diaria"]),
+                )
+                continue
+        except Exception as exc:
+            logger.warning("No se pudo obtener %s desde ANA Brasil: %s", nombre, exc)
+
+        if clave in previos and previos[clave].get("altura_m") is not None:
+            fallback = dict(previos[clave])
+            fallback["en_vivo"] = False
+            resultado[clave] = fallback
+        else:
+            resultado[clave] = {
+                "nombre": nombre,
+                "pais": pais,
+                "codigo_ana": codigo,
+                "altura_m": None,
+                "altura_texto": "—",
+                "variacion_cm": None,
+                "tendencia": "estacionado",
+                "dateIso": "",
+                "timeText": "",
+                "en_vivo": False,
+                "fuente": "ANA Brasil",
+                "serie_diaria": [],
+            }
+
+    return resultado, al_menos_uno_ok
+
+
+# ==============================================================================
+# 2. EXTRACCIÓN DE LLUVIAS - OPEN-METEO (5 PUNTOS DE LA CUENCA)
 # ==============================================================================
 
 
 def obtener_lluvias_cuenca(sesion: requests.Session) -> Tuple[List[Dict[str, Any]], bool]:
     """
-    Consulta Open-Meteo (past_days=30, forecast_days=14) para las 4 zonas
-    ordenadas por tiempo de llegada del agua hasta Formosa.
+    Consulta Open-Meteo (past_days=30, forecast_days=14) para los 5 puntos
+    del mapa del Río Paraguay ordenados de norte a sur.
     """
     hoy_iso = datetime.now(AR_TZ).date().isoformat()
     resultados: List[Dict[str, Any]] = []
@@ -1502,11 +1698,11 @@ def evaluar_presion_lluvias(zonas_lluvia: List[Dict[str, Any]]) -> Dict[str, Any
     # Detalle extra si una zona puntual destaca
     aviso_zona = ""
     if asuncion_pron >= 50:
-        aviso_zona = "Se esperan lluvias fuertes cerca de Asunción (llegan en unos 5 días)."
+        aviso_zona = "Se esperan lluvias fuertes cerca de Puerto Pilcomayo (llegan en pocos días)."
     elif norte_py_7d >= 70:
-        aviso_zona = "Lluvia importante en el norte de Paraguay (llega en unos 12 días)."
+        aviso_zona = "Lluvia importante cerca de Porto Murtinho (su efecto llega en 3 a 4 semanas)."
     elif pantanal_30d >= 200:
-        aviso_zona = "El Pantanal acumuló bastante lluvia (su efecto tarda alrededor de un mes y medio)."
+        aviso_zona = "Ladário (Pantanal) acumuló bastante lluvia (su efecto tarda entre 1 y 2 meses)."
 
     return {
         "nivel": nivel,
@@ -1625,7 +1821,7 @@ def redactar_frase_principal(
         )
     elif asuncion_lluvia >= 55:
         segunda_parte = (
-            "pero llovió fuerte cerca de Asunción y esa agua llegará en unos 5 días."
+            "pero llovió fuerte cerca de Puerto Pilcomayo y esa agua llegará en pocos días."
         )
     elif pil_var >= 6:
         segunda_parte = (
@@ -1669,7 +1865,10 @@ def construir_dashboard() -> Dict[str, Any]:
     # 1. Puertos oficiales: INA (JSON con historial) + respaldo Prefectura Naval
     puertos, estado_pna, historial_ina = obtener_alturas_pna(sesion, historico, fecha_hoy)
 
-    # 2. Lluvias en 4 zonas (Meso)
+    # 1B. Estaciones aguas arriba en Brasil: ANA (Ladário y Porto Murtinho)
+    puertos_brasil, brasil_ok = obtener_puertos_brasil(sesion, fecha_hoy)
+
+    # 2. Lluvias en los 5 puntos del mapa (Meso)
     zonas_lluvia, lluvias_ok = obtener_lluvias_cuenca(sesion)
 
     # 3. Estado global del océano (Macro)
@@ -1810,6 +2009,7 @@ def construir_dashboard() -> Dict[str, Any]:
             "fecha_hoy": fecha_hoy,
             "estado_fuentes": {
                 "prefectura": estado_pna,
+                "brasil_ana_ok": brasil_ok,
                 "lluvias_ok": lluvias_ok,
                 "oceano_en_vivo": el_nino["en_vivo"],
             },
@@ -1874,6 +2074,7 @@ def construir_dashboard() -> Dict[str, Any]:
             "subtitulo": "El agua que cae lejos tarda días o semanas en llegar a Formosa",
             "presion_lluvias": presion_lluvias,
             "zonas_lluvia": grafico_barras_lluvias,
+            "puertos_brasil": puertos_brasil,
             "puertos_vecinos": {
                 "pilcomayo": puertos["pilcomayo"],
                 "bermejo": puertos["bermejo"],
