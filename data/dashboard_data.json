@@ -1,8 +1,8 @@
 {
   "meta": {
     "app": "Monitor Río Paraguay - Formosa",
-    "actualizado_iso": "2026-12-30T07:28:33.263086-03:00",
-    "actualizado_texto": "Actualizado hoy 30 dic a las 07:28 hs",
+    "actualizado_iso": "2026-12-30T16:15:54.263318-03:00",
+    "actualizado_texto": "Actualizado hoy 30 dic a las 16:15 hs",
     "fecha_hoy": "2026-12-30",
     "estado_fuentes": {
       "prefectura": "ultimo_registro_guardado",
@@ -44,18 +44,18 @@
     "proyeccion_7d": [],
     "serie_combinada": [],
     "nota": "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.",
-    "lluvia_hoy_formosa_mm": 38.6,
-    "lluvia_proxima_semana_formosa_mm": 56.9
+    "lluvia_hoy_formosa_mm": 61.7,
+    "lluvia_proxima_semana_formosa_mm": 82.3
   },
   "escala_meso_cuenca": {
     "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
     "subtitulo": "El agua que cae lejos tarda días o semanas en llegar a Formosa",
     "presion_lluvias": {
-      "nivel": "alta",
-      "etiqueta": "Alta",
-      "color": "#f97316",
-      "puntaje_visual": 83,
-      "explicacion": "Lluvias abundantes en Paraguay y se esperan más tormentas en los próximos días. Esa agua irá llegando de a poco hacia Formosa entre 5 y 15 días.",
+      "nivel": "muy_alta",
+      "etiqueta": "Muy Alta",
+      "color": "#ef4444",
+      "puntaje_visual": 87,
+      "explicacion": "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua.",
       "aviso_destacado": "Se esperan lluvias fuertes cerca de Puerto Pilcomayo (llegan en pocos días)."
     },
     "zonas_lluvia": [
@@ -68,9 +68,9 @@
         "dias_llegada": 45,
         "llovio_30d_mm": 170.9,
         "llovio_7d_mm": 16.1,
-        "llovera_14d_mm": 116.1,
-        "llovera_7d_mm": 46.5,
-        "total_mm": 287.0,
+        "llovera_14d_mm": 139.1,
+        "llovera_7d_mm": 42.5,
+        "total_mm": 310.0,
         "disponible": true
       },
       {
@@ -82,9 +82,9 @@
         "dias_llegada": 24,
         "llovio_30d_mm": 232.5,
         "llovio_7d_mm": 13.6,
-        "llovera_14d_mm": 112.0,
-        "llovera_7d_mm": 56.2,
-        "total_mm": 344.5,
+        "llovera_14d_mm": 165.7,
+        "llovera_7d_mm": 57.1,
+        "total_mm": 398.2,
         "disponible": true
       },
       {
@@ -96,9 +96,9 @@
         "dias_llegada": 5,
         "llovio_30d_mm": 321.7,
         "llovio_7d_mm": 34.4,
-        "llovera_14d_mm": 110.7,
-        "llovera_7d_mm": 58.5,
-        "total_mm": 432.4,
+        "llovera_14d_mm": 116.9,
+        "llovera_7d_mm": 63.3,
+        "total_mm": 438.6,
         "disponible": true
       },
       {
@@ -110,9 +110,9 @@
         "dias_llegada": 0,
         "llovio_30d_mm": 218.0,
         "llovio_7d_mm": 54.8,
-        "llovera_14d_mm": 112.1,
-        "llovera_7d_mm": 56.9,
-        "total_mm": 330.1,
+        "llovera_14d_mm": 124.9,
+        "llovera_7d_mm": 82.3,
+        "total_mm": 342.9,
         "disponible": true
       },
       {
@@ -124,20 +124,20 @@
         "dias_llegada": -2,
         "llovio_30d_mm": 244.3,
         "llovio_7d_mm": 66.8,
-        "llovera_14d_mm": 105.2,
-        "llovera_7d_mm": 55.4,
-        "total_mm": 349.5,
+        "llovera_14d_mm": 123.1,
+        "llovera_7d_mm": 83.5,
+        "total_mm": 367.4,
         "disponible": true
       }
     ],
     "puertos_brasil": {
       "ladario": {
-        "altura_m": 1.38,
-        "altura_texto": "1,38 m",
-        "variacion_cm": 2.0,
+        "altura_m": 1.4,
+        "altura_texto": "1,40 m",
+        "variacion_cm": 4.0,
         "tendencia": "sube",
         "dateIso": "2026-12-30",
-        "timeText": "07:00",
+        "timeText": "15:00",
         "en_vivo": true,
         "fuente": "ANA Brasil",
         "serie_diaria": [
@@ -223,7 +223,7 @@
             "fecha": "2026-12-30",
             "etiqueta_dia": "Hoy",
             "etiqueta_fecha": "30 dic",
-            "altura_m": 1.38
+            "altura_m": 1.4
           }
         ],
         "nombre": "Ladário",
@@ -231,12 +231,12 @@
         "codigo_ana": "66825000"
       },
       "porto_murtinho": {
-        "altura_m": 6.81,
-        "altura_texto": "6,81 m",
-        "variacion_cm": -4.0,
+        "altura_m": 6.76,
+        "altura_texto": "6,76 m",
+        "variacion_cm": -9.0,
         "tendencia": "baja",
         "dateIso": "2026-12-30",
-        "timeText": "07:00",
+        "timeText": "16:00",
         "en_vivo": true,
         "fuente": "ANA Brasil",
         "serie_diaria": [
@@ -322,7 +322,7 @@
             "fecha": "2026-12-30",
             "etiqueta_dia": "Hoy",
             "etiqueta_fecha": "30 dic",
-            "altura_m": 6.81
+            "altura_m": 6.76
           }
         ],
         "nombre": "Porto Murtinho",
