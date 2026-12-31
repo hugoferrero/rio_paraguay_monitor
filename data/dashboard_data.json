@@ -1,12 +1,12 @@
 {
   "meta": {
     "app": "Monitor Río Paraguay - Formosa",
-    "actualizado_iso": "2026-12-30T22:33:38.722706-03:00",
-    "actualizado_texto": "Actualizado hoy 30 dic a las 22:33 hs",
-    "fecha_hoy": "2026-12-30",
+    "actualizado_iso": "2026-12-31T07:27:00.529124-03:00",
+    "actualizado_texto": "Actualizado hoy 31 dic a las 07:27 hs",
+    "fecha_hoy": "2026-12-31",
     "estado_fuentes": {
       "prefectura": "ultimo_registro_guardado",
-      "brasil_ana_ok": true,
+      "brasil_ana_ok": false,
       "lluvias_ok": true,
       "oceano_en_vivo": true
     },
@@ -44,8 +44,8 @@
     "proyeccion_7d": [],
     "serie_combinada": [],
     "nota": "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.",
-    "lluvia_hoy_formosa_mm": 55.2,
-    "lluvia_proxima_semana_formosa_mm": 76.5
+    "lluvia_hoy_formosa_mm": 0.6,
+    "lluvia_proxima_semana_formosa_mm": 19.3
   },
   "escala_meso_cuenca": {
     "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
@@ -54,9 +54,9 @@
       "nivel": "muy_alta",
       "etiqueta": "Muy Alta",
       "color": "#ef4444",
-      "puntaje_visual": 85,
+      "puntaje_visual": 88,
       "explicacion": "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua.",
-      "aviso_destacado": "Se esperan lluvias fuertes cerca de Puerto Pilcomayo (llegan en pocos días)."
+      "aviso_destacado": ""
     },
     "zonas_lluvia": [
       {
@@ -66,11 +66,11 @@
         "etiqueta_llegada": "Tarda ~1 a 2 meses en llegar",
         "etiqueta_corta": "~1–2 meses",
         "dias_llegada": 45,
-        "llovio_30d_mm": 170.9,
-        "llovio_7d_mm": 16.1,
-        "llovera_14d_mm": 134.6,
-        "llovera_7d_mm": 38.0,
-        "total_mm": 305.5,
+        "llovio_30d_mm": 164.4,
+        "llovio_7d_mm": 16.3,
+        "llovera_14d_mm": 137.9,
+        "llovera_7d_mm": 41.9,
+        "total_mm": 302.3,
         "disponible": true
       },
       {
@@ -80,11 +80,11 @@
         "etiqueta_llegada": "Tarda ~3 a 4 semanas en llegar",
         "etiqueta_corta": "~3–4 sem",
         "dias_llegada": 24,
-        "llovio_30d_mm": 232.5,
+        "llovio_30d_mm": 229.8,
         "llovio_7d_mm": 13.6,
-        "llovera_14d_mm": 139.2,
-        "llovera_7d_mm": 30.6,
-        "total_mm": 371.7,
+        "llovera_14d_mm": 140.0,
+        "llovera_7d_mm": 39.2,
+        "total_mm": 369.8,
         "disponible": true
       },
       {
@@ -94,11 +94,11 @@
         "etiqueta_llegada": "Tarda pocos días en llegar",
         "etiqueta_corta": "Pocos días",
         "dias_llegada": 5,
-        "llovio_30d_mm": 321.7,
-        "llovio_7d_mm": 34.4,
-        "llovera_14d_mm": 140.8,
-        "llovera_7d_mm": 87.2,
-        "total_mm": 462.5,
+        "llovio_30d_mm": 363.5,
+        "llovio_7d_mm": 76.4,
+        "llovera_14d_mm": 46.7,
+        "llovera_7d_mm": 20.3,
+        "total_mm": 410.2,
         "disponible": true
       },
       {
@@ -108,11 +108,11 @@
         "etiqueta_llegada": "Impacto directo hoy",
         "etiqueta_corta": "Hoy",
         "dias_llegada": 0,
-        "llovio_30d_mm": 218.0,
-        "llovio_7d_mm": 54.8,
-        "llovera_14d_mm": 119.1,
-        "llovera_7d_mm": 76.5,
-        "total_mm": 337.1,
+        "llovio_30d_mm": 273.5,
+        "llovio_7d_mm": 110.3,
+        "llovera_14d_mm": 34.3,
+        "llovera_7d_mm": 19.3,
+        "total_mm": 307.8,
         "disponible": true
       },
       {
@@ -122,11 +122,11 @@
         "etiqueta_llegada": "Aguas abajo de Formosa",
         "etiqueta_corta": "Aguas abajo",
         "dias_llegada": -2,
-        "llovio_30d_mm": 244.3,
-        "llovio_7d_mm": 66.8,
-        "llovera_14d_mm": 115.6,
-        "llovera_7d_mm": 76.0,
-        "total_mm": 359.9,
+        "llovio_30d_mm": 309.2,
+        "llovio_7d_mm": 131.7,
+        "llovera_14d_mm": 41.0,
+        "llovera_7d_mm": 18.2,
+        "total_mm": 350.2,
         "disponible": true
       }
     ],
@@ -138,7 +138,7 @@
         "tendencia": "sube",
         "dateIso": "2026-12-30",
         "timeText": "21:00",
-        "en_vivo": true,
+        "en_vivo": false,
         "fuente": "ANA Brasil",
         "serie_diaria": [
           {
@@ -237,7 +237,7 @@
         "tendencia": "baja",
         "dateIso": "2026-12-30",
         "timeText": "21:00",
-        "en_vivo": true,
+        "en_vivo": false,
         "fuente": "ANA Brasil",
         "serie_diaria": [
           {
