@@ -1,9 +1,9 @@
 {
   "meta": {
     "app": "Monitor Río Paraguay - Formosa",
-    "actualizado_iso": "2027-01-01T22:52:34.998731-03:00",
-    "actualizado_texto": "Actualizado hoy 1 ene a las 22:52 hs",
-    "fecha_hoy": "2027-01-01",
+    "actualizado_iso": "2027-01-02T07:03:30.094994-03:00",
+    "actualizado_texto": "Actualizado hoy 2 ene a las 07:03 hs",
+    "fecha_hoy": "2027-01-02",
     "estado_fuentes": {
       "prefectura": "ultimo_registro_guardado",
       "brasil_ana_ok": true,
@@ -44,8 +44,8 @@
     "proyeccion_7d": [],
     "serie_combinada": [],
     "nota": "La estimación toma el ritmo actual de Formosa, el movimiento en Puerto Pilcomayo y las lluvias previstas en la zona.",
-    "lluvia_hoy_formosa_mm": 0.0,
-    "lluvia_proxima_semana_formosa_mm": 23.6
+    "lluvia_hoy_formosa_mm": 1.8,
+    "lluvia_proxima_semana_formosa_mm": 40.0
   },
   "escala_meso_cuenca": {
     "titulo": "¿Cuánto llovió y cuánto va a llover río arriba?",
@@ -54,7 +54,7 @@
       "nivel": "muy_alta",
       "etiqueta": "Muy Alta",
       "color": "#ef4444",
-      "puntaje_visual": 87,
+      "puntaje_visual": 97,
       "explicacion": "Se juntaron lluvias muy fuertes río arriba en Paraguay y el Pantanal. En las próximas semanas conviene seguir de cerca el río porque bajará mucha agua.",
       "aviso_destacado": ""
     },
@@ -66,11 +66,11 @@
         "etiqueta_llegada": "Tarda ~1 a 2 meses en llegar",
         "etiqueta_corta": "~1–2 meses",
         "dias_llegada": 45,
-        "llovio_30d_mm": 165.7,
-        "llovio_7d_mm": 19.0,
-        "llovera_14d_mm": 94.3,
-        "llovera_7d_mm": 26.5,
-        "total_mm": 260.0,
+        "llovio_30d_mm": 153.8,
+        "llovio_7d_mm": 20.5,
+        "llovera_14d_mm": 188.9,
+        "llovera_7d_mm": 65.1,
+        "total_mm": 342.7,
         "disponible": true
       },
       {
@@ -80,11 +80,11 @@
         "etiqueta_llegada": "Tarda ~3 a 4 semanas en llegar",
         "etiqueta_corta": "~3–4 sem",
         "dias_llegada": 24,
-        "llovio_30d_mm": 230.4,
-        "llovio_7d_mm": 15.1,
-        "llovera_14d_mm": 104.8,
-        "llovera_7d_mm": 26.2,
-        "total_mm": 335.2,
+        "llovio_30d_mm": 216.2,
+        "llovio_7d_mm": 15.5,
+        "llovera_14d_mm": 97.4,
+        "llovera_7d_mm": 42.2,
+        "total_mm": 313.6,
         "disponible": true
       },
       {
@@ -94,11 +94,11 @@
         "etiqueta_llegada": "Tarda pocos días en llegar",
         "etiqueta_corta": "Pocos días",
         "dias_llegada": 5,
-        "llovio_30d_mm": 358.4,
-        "llovio_7d_mm": 80.7,
-        "llovera_14d_mm": 109.9,
-        "llovera_7d_mm": 27.7,
-        "total_mm": 468.3,
+        "llovio_30d_mm": 317.7,
+        "llovio_7d_mm": 81.1,
+        "llovera_14d_mm": 103.1,
+        "llovera_7d_mm": 39.3,
+        "total_mm": 420.8,
         "disponible": true
       },
       {
@@ -108,11 +108,11 @@
         "etiqueta_llegada": "Impacto directo hoy",
         "etiqueta_corta": "Hoy",
         "dias_llegada": 0,
-        "llovio_30d_mm": 266.7,
+        "llovio_30d_mm": 258.5,
         "llovio_7d_mm": 112.0,
-        "llovera_14d_mm": 77.6,
-        "llovera_7d_mm": 23.6,
-        "total_mm": 344.3,
+        "llovera_14d_mm": 117.8,
+        "llovera_7d_mm": 40.0,
+        "total_mm": 376.3,
         "disponible": true
       },
       {
@@ -122,31 +122,25 @@
         "etiqueta_llegada": "Aguas abajo de Formosa",
         "etiqueta_corta": "Aguas abajo",
         "dias_llegada": -2,
-        "llovio_30d_mm": 300.7,
-        "llovio_7d_mm": 132.6,
-        "llovera_14d_mm": 115.0,
-        "llovera_7d_mm": 33.4,
-        "total_mm": 415.7,
+        "llovio_30d_mm": 300.5,
+        "llovio_7d_mm": 130.7,
+        "llovera_14d_mm": 103.4,
+        "llovera_7d_mm": 48.2,
+        "total_mm": 403.9,
         "disponible": true
       }
     ],
     "puertos_brasil": {
       "ladario": {
-        "altura_m": 1.38,
-        "altura_texto": "1,38 m",
-        "variacion_cm": 0.0,
-        "tendencia": "estacionado",
-        "dateIso": "2027-01-01",
-        "timeText": "20:00",
+        "altura_m": 1.41,
+        "altura_texto": "1,41 m",
+        "variacion_cm": 2.0,
+        "tendencia": "sube",
+        "dateIso": "2027-01-02",
+        "timeText": "06:00",
         "en_vivo": true,
         "fuente": "ANA Brasil",
         "serie_diaria": [
-          {
-            "fecha": "2026-12-19",
-            "etiqueta_dia": "Sáb 19",
-            "etiqueta_fecha": "19 dic",
-            "altura_m": 1.54
-          },
           {
             "fecha": "2026-12-20",
             "etiqueta_dia": "Dom 20",
@@ -221,9 +215,15 @@
           },
           {
             "fecha": "2027-01-01",
-            "etiqueta_dia": "Hoy",
+            "etiqueta_dia": "Vie 1",
             "etiqueta_fecha": "1 ene",
-            "altura_m": 1.38
+            "altura_m": 1.39
+          },
+          {
+            "fecha": "2027-01-02",
+            "etiqueta_dia": "Hoy",
+            "etiqueta_fecha": "2 ene",
+            "altura_m": 1.41
           }
         ],
         "nombre": "Ladário",
@@ -231,21 +231,15 @@
         "codigo_ana": "66825000"
       },
       "porto_murtinho": {
-        "altura_m": 6.52,
-        "altura_texto": "6,52 m",
-        "variacion_cm": -9.0,
+        "altura_m": 6.48,
+        "altura_texto": "6,48 m",
+        "variacion_cm": -2.0,
         "tendencia": "baja",
-        "dateIso": "2027-01-01",
-        "timeText": "21:00",
+        "dateIso": "2027-01-02",
+        "timeText": "06:00",
         "en_vivo": true,
         "fuente": "ANA Brasil",
         "serie_diaria": [
-          {
-            "fecha": "2026-12-19",
-            "etiqueta_dia": "Sáb 19",
-            "etiqueta_fecha": "19 dic",
-            "altura_m": 7.25
-          },
           {
             "fecha": "2026-12-20",
             "etiqueta_dia": "Dom 20",
@@ -320,9 +314,15 @@
           },
           {
             "fecha": "2027-01-01",
-            "etiqueta_dia": "Hoy",
+            "etiqueta_dia": "Vie 1",
             "etiqueta_fecha": "1 ene",
-            "altura_m": 6.52
+            "altura_m": 6.5
+          },
+          {
+            "fecha": "2027-01-02",
+            "etiqueta_dia": "Hoy",
+            "etiqueta_fecha": "2 ene",
+            "altura_m": 6.48
           }
         ],
         "nombre": "Porto Murtinho",
